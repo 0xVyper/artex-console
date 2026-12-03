@@ -1,0 +1,5 @@
+.env
+skills.seed.json
+backup/
+*.sql
+__pycache__/
