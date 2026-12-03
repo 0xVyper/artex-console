@@ -311,17 +311,27 @@
   }
 
   var NAV = [
-    { label:"Functions", items:[
+    { label:"Offense", dot:"var(--t-red)", items:[
       { id:"dashboard", t:"Dashboard", ic:"dashboard" },
-      { id:"tasks", t:"Tasks", ic:"target", coll:"tasks" },
-      { id:"findings", t:"Findings", ic:"bug", coll:"findings" },
+      { id:"tasks", t:"Operations", ic:"target", coll:"tasks@offense" },
+      { id:"findings", t:"Findings", ic:"bug", coll:"findings@offense" },
       { id:"exploration", t:"Exploration", ic:"graph" },
       { id:"retests", t:"Retests", ic:"shieldcheck", coll:"retests" },
       { id:"credentials", t:"Credentials", ic:"shield", coll:"credentials" },
+      { id:"commands", t:"Tool Execution", ic:"terminal", coll:"commands" },
+      { id:"workspace", t:"Evidence", ic:"folder", coll:"evidence" }
+    ]},
+    { label:"Defense", dot:"var(--t-blue)", items:[
+      { id:"defense", t:"Dashboard", ic:"dashboard" },
+      { id:"incidents", t:"Incidents", ic:"flag", coll:"tasks@defense" },
+      { id:"detections", t:"Detections", ic:"shieldcheck", coll:"detections" },
+      { id:"timeline", t:"Timeline", ic:"clock", coll:"timeline" },
+      { id:"iocs", t:"IOCs", ic:"flag", coll:"iocs" },
+      { id:"intel", t:"Threat intel", ic:"compass", coll:"actors" }
+    ]},
+    { label:"Shared", items:[
       { id:"reports", t:"Reports", ic:"file", coll:"reports" },
       { id:"traffic", t:"Activity", ic:"activity", coll:"activity" },
-      { id:"workspace", t:"Evidence", ic:"folder", coll:"evidence" },
-      { id:"commands", t:"Tool Execution", ic:"terminal", coll:"commands" },
       { id:"assets", t:"Assets", ic:"network", coll:"assets" }
     ]},
     { label:"System", items:[
@@ -330,7 +340,7 @@
     ]}
   ];
   var TITLES = {}; NAV.forEach(function(g){ g.items.forEach(function(i){ TITLES[i.id]=i.t; }); });
-  var CRUMB_SUB = { dashboard:"Operation overview", tasks:"Planned and running work", findings:"All tasks", exploration:"One graph per task", traffic:"Operator activity", workspace:"Evidence files", assets:"Attack surface", retests:"Re-test runs per finding", credentials:"Credentials used or found (no secret values)", reports:"One report per task", quality:"What is missing in the records" };
+  var CRUMB_SUB = { dashboard:"Offense overview", defense:"Defense overview: incidents, detection, threat intel", incidents:"Incident response tasks", tasks:"Offensive operations", findings:"All tasks", exploration:"One graph per task", traffic:"Operator activity", workspace:"Evidence files", assets:"Attack surface", retests:"Re-test runs per finding", credentials:"Credentials used or found (no secret values)", reports:"One report per task", quality:"What is missing in the records", detections:"Purple: did the defense see it?", timeline:"Incident timeline (UTC)", iocs:"Indicators of compromise", intel:"Actors, clusters, TTPs" };
 
   var TASK = { planned:["Planned","slate"], created:["Created","slate"], queued:["Queued","amber"], running:["Running","blue"], paused:["Paused","amber"], done:["Completed","green"], failed:["Failed","red"] };
   var SEV = { critical:["Critical","rose"], high:["High","red"], medium:["Medium","amber"], low:["Low","slate"], info:["Info","neutral"] };
@@ -364,7 +374,7 @@
   }
   function fmtAbs(ts){ var t=typeof ts==="number"?(ts<1e12?ts*1000:ts):Date.parse(ts); if(!ts||isNaN(t)) return "—"; var d=new Date(t); function p(n){return (n<10?"0":"")+n;} return p(d.getDate())+"/"+p(d.getMonth()+1)+" "+p(d.getHours())+":"+p(d.getMinutes()); }
 
-  var COLLS=["tasks","findings","activity","evidence","assets","nodes","edges","commands","skills","retests","credentials","reports"];
+  var COLLS=["tasks","findings","activity","evidence","assets","nodes","edges","commands","skills","retests","credentials","reports","detections","iocs","timeline","actors"];
   var state = {}, ready = {}; COLLS.forEach(function(c){ state[c]=[]; ready[c]=false; });
   var lintData = {}, taskMeta = {};
   var route = "dashboard", taskOpen = null, taskTab = "overview", graphTask = null;
@@ -380,7 +390,7 @@
   function computeMeta(){
     taskMeta = {};
     state.tasks.forEach(function(t){ taskMeta[t._id]={ last: touchOf(t), findings:0, verified:0, highcrit:0, open:0 }; });
-    ["findings","activity","evidence","commands","nodes","retests","credentials","reports"].forEach(function(c){
+    ["findings","activity","evidence","commands","nodes","retests","credentials","reports","detections","iocs","timeline"].forEach(function(c){
       state[c].forEach(function(x){ var m=taskMeta[x.task_id]; if(!m) return; var t=touchOf(x); if(t>m.last) m.last=t; });
     });
     state.findings.forEach(function(f){ var m=taskMeta[f.task_id]; if(!m) return; m.findings++; if(f.verification==="verified") m.verified++; if((f.severity==="critical"||f.severity==="high") && isOpen(f)) m.highcrit++; if(isOpen(f)) m.open++; });
@@ -394,7 +404,7 @@
   function render(){
     if(rfRoot){ try{ rfRoot.unmount(); }catch(e){} rfRoot=null; rfApi.setData=null; }
     var pg = document.getElementById("view");
-    if(taskOpen){ document.getElementById("crumb").innerHTML='Tasks <small>'+esc(taskTitle(taskOpen))+'</small>'; renderTaskPage(); if(taskTab==="exploration") mountReactFlow(taskOpen); return; }
+    if(taskOpen){ document.getElementById("crumb").innerHTML=(sideOf(byId(state.tasks,taskOpen))==="defense"?"Incident":"Operation")+' <small>'+esc(taskTitle(taskOpen))+'</small>'; renderTaskPage(); if(taskTab==="exploration") mountReactFlow(taskOpen); return; }
     document.getElementById("crumb").innerHTML = esc(TITLES[route]||"Dashboard") + (CRUMB_SUB[route] ? ' <small>'+esc(CRUMB_SUB[route])+'</small>' : '');
     pg.className = "page" + (route==="exploration" ? " wide" : "");
     var fn = VIEWS[route] || VIEWS.dashboard;
@@ -403,7 +413,7 @@
   }
 
   function card(titleHtml, bodyHtml, action){ return '<div class="card"><div class="card-h"><div class="t">'+titleHtml+'</div>'+(action||"")+'</div>'+bodyHtml+'</div>'; }
-  function statTile(ic, label, value, delta){ return '<div class="card stat"><div class="label">'+icon(ic)+esc(label)+'</div><div class="value num">'+value+'</div><div class="delta">'+delta+'</div></div>'; }
+  function statTile(ic, label, value, delta){ return '<div class="card stat"><div class="label">'+(ic?icon(ic):'')+esc(label)+'</div><div class="value num">'+value+'</div><div class="delta">'+delta+'</div></div>'; }
   function sevCounts(list){ var c={critical:0,high:0,medium:0,low:0,info:0}; list.forEach(function(f){ var s=(f.severity||"info").toLowerCase(); if(c[s]!=null)c[s]++; }); return c; }
   function progressBar(p, tone){ p = Math.max(0, Math.min(100, Number(p)||0)); return '<div class="progress-wrap"><div class="progress '+(tone||"")+'"><span style="width:'+p+'%"></span></div><span class="pctlbl num">'+p+'%</span></div>'; }
   function taskProgressTone(st){ return st==="done"?"green":st==="running"?"blue":st==="paused"?"amber":""; }
@@ -437,7 +447,7 @@
       progressBar(x.progress, taskProgressTone(x.status))+'<div style="width:96px;text-align:right">'+badge(TASK,x.status||"planned")+'</div>'+
       (showLast?'<div style="width:66px;text-align:right;color:var(--muted-fg);font-size:12px" class="num" title="last record">'+fmtRel(m.last)+'</div>':'')+'</div>';
   }
-  function findRow(f, withTask){ return '<div class="trow clickrow" data-finding="'+esc(f._id)+'" style="gap:10px"><span style="flex-shrink:0;width:74px">'+badge(SEV,f.severity||"info")+'</span><div class="meta"><div class="title">'+(f.ref?'<span class="mono tdesc">'+esc(f.ref)+'</span> ':'')+esc(f.title||"Finding")+'</div><div class="sub">'+(withTask?esc(taskTitle(f.task_id))+' · ':'')+esc(f.location||f.target||"")+'</div></div>'+
+  function findRow(f, withTask){ return '<div class="trow clickrow" data-finding="'+esc(f._id)+'" style="gap:10px">'+cvssChip(f)+'<span style="flex-shrink:0;width:74px">'+badge(SEV,f.severity||"info")+'</span><div class="meta"><div class="title">'+(f.ref?'<span class="mono tdesc">'+esc(f.ref)+'</span> ':'')+esc(f.title||"Finding")+'</div><div class="sub">'+(withTask?esc(taskTitle(f.task_id))+' · ':'')+esc(f.location||f.target||"")+'</div></div>'+
     ((f.evidence_ids||[]).length+(f.command_ids||[]).length?'<span class="tdesc num" title="linked evidence + commands">'+((f.evidence_ids||[]).length+(f.command_ids||[]).length)+' proof</span>':'')+
     '<span style="flex-shrink:0">'+badge(VER,f.verification||"unverified")+'</span><span style="flex-shrink:0">'+badge(FST,f.status||"open")+'</span></div>'; }
   function cmdRow(c, withTask){ return '<div class="cmd" id="cmd-'+esc(c._id)+'"><div class="cmd-h"><span class="badge t-neutral"><span class="bdot"></span>'+esc(c.tool||"sh")+'</span><span class="cmd-line mono">'+esc(c.cmd||"")+'</span>'+badge(CMDST,c.status||"done")+'<span class="tdesc num" style="flex-shrink:0" title="'+esc(c.ts||"")+'">'+fmtAbs(c.ts)+'</span></div>'+
@@ -457,28 +467,151 @@
     var max=Math.max(1,c.verified,c.code_review,c.unverified), fill={verified:"var(--t-green)",code_review:"var(--soft)",unverified:"var(--muted-fg)"};
     return keys.map(function(k){ return '<div class="sev-row"><span>'+badge(VER,k)+'</span><div class="sev-track"><span style="width:'+Math.round(100*c[k]/max)+'%;background:'+fill[k]+'"></span></div><span class="sev-count num">'+c[k]+'</span></div>'; }).join("");
   }
-  // ---------- dashboard ----------
+  // ---------- defense: purple / IR / TI ----------
+  var OUT = { prevention:["Prevented","green"], detection:["Detected","green"], telemetry:["Logged only","amber"], none:["Not seen","red"], not_checked:["Not checked","slate"], not_verifiable:["Not verifiable","neutral"] };
+  var OUT_RANK = { none:0, telemetry:1, detection:2, prevention:3 };
+  var RULE = { none:["No rule","neutral"], proposed:["Proposed","slate"], experimental:["Experimental","amber"], test:["Test","amber"], stable:["Stable","green"], deprecated:["Deprecated","neutral"] };
+  var IOCST = { active:["Active","red"], watch:["Watch","amber"], blocked:["Blocked","green"], expired:["Expired","neutral"], false_positive:["False positive","neutral"] };
+  var CONF = { high:["High","red"], medium:["Medium","amber"], low:["Low","slate"] };
+  var CLAIM = { OBS:["OBS","green"], MEAS:["MEAS","green"], CODE:["CODE","slate"], INF:["INF","amber"], HYP:["HYP","neutral"] };
+  var TACTICS = ["reconnaissance","resource-development","initial-access","execution","persistence","privilege-escalation","defense-evasion","credential-access","discovery","lateral-movement","collection","command-and-control","exfiltration","impact"];
+  function tacticLabel(t){ return String(t||"—").replace(/-/g," ").replace(/\b\w/g,function(c){return c.toUpperCase();}); }
+  function defang(v,type){ v=String(v||""); if(["url","domain","ipv4","email"].indexOf(type)>-1){ v=v.replace(/^http/,"hxxp").replace(/\./g,"[.]").replace(/@/g,"[@]"); } return v; }
+  function techLabel(id,name){ return '<span class="mono">'+esc(id)+'</span>'+(name?' '+esc(name):''); }
+
+  function purpleStats(list){
+    var checked=list.filter(function(d){ return OUT_RANK[d.outcome]!=null; });
+    var det=checked.filter(function(d){ return d.outcome==="detection"||d.outcome==="prevention"; });
+    var prev=checked.filter(function(d){ return d.outcome==="prevention"; });
+    var ttd=det.map(function(d){ var a=Date.parse(d.ts_attack), b=Date.parse(d.ts_detect); return (a&&b&&b>=a)?(b-a)/1000:null; }).filter(function(x){return x!=null;});
+    var mttd=ttd.length?ttd.reduce(function(a,b){return a+b;},0)/ttd.length:null;
+    return { total:list.length, checked:checked.length, detected:det.length, prevented:prev.length,
+      notChecked:list.filter(function(d){return d.outcome==="not_checked";}).length,
+      rate: checked.length?Math.round(100*det.length/checked.length):null, mttd:mttd };
+  }
+  function fmtDur(s){ if(s==null) return "—"; s=Math.round(s); if(s<60) return s+"s"; var m=Math.floor(s/60); if(m<60) return m+"m"+(s%60?" "+(s%60)+"s":""); var h=Math.floor(m/60); if(h<48) return h+"h "+(m%60)+"m"; return Math.floor(h/24)+"d "+(h%24)+"h"; }
+
+  // techniques the adversary actually used (timeline + actors + iocs), vs our best detection outcome
+  function observedTechniques(taskFilter){
+    var obs={};
+    function add(id,name,tactic,src){ if(!id) return; var o=obs[id]=obs[id]||{id:id,name:name||"",tactic:tactic||"",sources:{}}; if(name&&!o.name)o.name=name; if(tactic&&!o.tactic)o.tactic=tactic; o.sources[src]=1; }
+    state.timeline.forEach(function(e){ if(taskFilter&&e.task_id!==taskFilter) return; if(e.actor==="attacker") add(e.technique,e.technique_name,e.tactic,"timeline"); });
+    state.actors.forEach(function(a){ if(taskFilter&&(a.task_ids||[]).indexOf(taskFilter)<0) return; (a.techniques||[]).forEach(function(t){ add(t,(a.technique_names||{})[t],(a.technique_tactics||{})[t],"actor"); }); });
+    state.iocs.forEach(function(i){ if(taskFilter&&i.task_id!==taskFilter) return; (i.techniques||[]).forEach(function(t){ add(t,"","","ioc"); }); });
+    return obs;
+  }
+  // a technique is only as covered as its weakest procedure; unchecked counts as unknown (below none)
+  function bestOutcome(list){ var w={}; function rk(o){ return OUT_RANK[o]!=null?OUT_RANK[o]:-1; } list.forEach(function(d){ var cur=w[d.technique]; if(!cur || rk(d.outcome)<rk(cur.outcome)) w[d.technique]=d; }); return w; }
+
+  function attackMatrix(dets, obs){
+    var best=bestOutcome(dets), cells={};
+    Object.keys(best).forEach(function(t){ var d=best[t]; cells[t]={id:t,name:d.technique_name||"",tactic:d.tactic||"",outcome:d.outcome,observed:!!(obs&&obs[t])}; });
+    Object.keys(obs||{}).forEach(function(t){ if(!cells[t]) cells[t]={id:t,name:obs[t].name,tactic:obs[t].tactic,outcome:"uncovered",observed:true}; });
+    var by={}; Object.keys(cells).forEach(function(t){ var c=cells[t]; var k=c.tactic||"unmapped"; (by[k]=by[k]||[]).push(c); });
+    var cols=TACTICS.concat(["unmapped"]).filter(function(k){return by[k];});
+    if(!cols.length) return '<div class="tdesc">No techniques recorded yet.</div>';
+    var OC={prevention:"var(--t-green)",detection:"var(--t-green)",telemetry:"var(--t-amber)",none:"var(--t-red)",uncovered:"var(--t-red)",not_checked:"var(--border)",not_verifiable:"var(--border)"};
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 18px">'+cols.map(function(k){
+      return '<div><div class="tdesc" style="padding-bottom:6px;border-bottom:1px solid var(--border);margin-bottom:6px">'+esc(tacticLabel(k))+'</div>'+by[k].sort(function(a,b){return a.id<b.id?-1:1;}).map(function(c){
+        var lbl=c.outcome==="uncovered"?"No detection record":(OUT[c.outcome]||[c.outcome])[0];
+        return '<div style="padding:7px 0;border-bottom:1px solid var(--border)" title="'+esc(lbl)+'"><div style="display:flex;gap:7px;align-items:baseline"><span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:'+OC[c.outcome]+'"></span><span class="mono" style="font-size:12px">'+esc(c.id)+'</span>'+(c.observed?'<span class="tdesc" style="font-size:10.5px" title="used by the adversary">● seen</span>':'')+'</div><div class="tdesc" style="font-size:11.5px;margin-left:14px">'+esc(c.name||"")+'</div><div style="font-size:11.5px;margin-left:14px;color:var(--soft)">'+esc(lbl)+'</div></div>';
+      }).join("")+'</div>';
+    }).join("")+'</div><div class="chart-legend" style="margin-top:12px"><span><i style="background:var(--t-green)"></i>detected / prevented</span><span><i style="background:var(--t-amber)"></i>logged only</span><span><i style="background:var(--t-red)"></i>not seen / no record</span><span><i style="background:var(--border)"></i>not checked</span><span>● seen = used by the adversary</span></div>';
+  }
+
+  function detRow(d, withTask){
+    var f=d.finding_id&&byId(state.findings,d.finding_id);
+    return '<div class="trow'+(f?' clickrow" data-finding="'+esc(f._id):'')+'" style="align-items:flex-start"><div style="width:120px;flex-shrink:0">'+badge(OUT,d.outcome)+'</div><div class="meta"><div class="title">'+techLabel(d.technique,d.technique_name)+(f?' <span class="tdesc">· '+esc((f.ref?f.ref+" ":"")+f.title)+'</span>':'')+'</div>'+
+      '<div class="sub">'+(withTask?esc(taskTitle(d.task_id))+' · ':'')+esc(tacticLabel(d.tactic))+(d.data_source?' · '+esc(d.data_source):'')+(d.ts_detect&&d.ts_attack?' · TTD '+fmtDur((Date.parse(d.ts_detect)-Date.parse(d.ts_attack))/1000):'')+'</div>'+
+      (d.expected?'<div class="sub">expected: '+esc(d.expected)+'</div>':'')+(d.note?'<div class="sub">'+esc(d.note)+'</div>':'')+'</div><div style="flex-shrink:0;text-align:right">'+badge(RULE,d.rule_status||"none")+(d.rule_path?'<div class="tdesc mono" style="font-size:11px">'+esc(d.rule_path)+'</div>':'')+'</div></div>';
+  }
+  function iocRow(i, withTask){
+    var a=i.actor_id&&byId(state.actors,i.actor_id);
+    return '<tr><td class="mono" style="word-break:break-all">'+esc(defang(i.value,i.type))+'</td><td class="tdesc">'+esc(i.type)+'</td><td class="tdesc">'+esc(i.role||"")+'</td><td>'+badge(CONF,i.confidence)+'</td><td>'+badge(IOCST,i.status)+'</td><td class="tdesc mono">'+esc(i.tlp||"")+'</td><td class="tdesc num">'+esc((i.first_seen||"").slice(0,16).replace("T"," "))+(i.last_seen?' → '+esc(i.last_seen.slice(0,16).replace("T"," ")):'')+(i.sightings?' · '+esc(i.sightings)+'×':'')+'</td><td class="tdesc">'+(a?esc(a.name):'')+(withTask?' '+taskChip(i.task_id):'')+'</td></tr>';
+  }
+  function iocTable(list, withTask){
+    if(!list.length) return emptyInline("No IOCs","");
+    return '<div class="tbl-wrap"><table class="tbl"><tr><th>Indicator (defanged)</th><th>Type</th><th>Role</th><th>Conf.</th><th>Status</th><th>TLP</th><th>Seen (UTC)</th><th>'+(withTask?'Actor · task':'Actor')+'</th></tr>'+list.map(function(i){return iocRow(i,withTask);}).join("")+'</table></div>';
+  }
+  function tlRow(e, withTask){
+    var who={attacker:"var(--t-red)",defender:"var(--t-green)",tester:"var(--t-blue)",system:"var(--muted-fg)"}[e.actor]||"var(--muted-fg)";
+    return '<div class="trow" style="align-items:flex-start;gap:16px"><div class="mono num" style="width:128px;flex-shrink:0;font-size:12px;color:var(--soft)">'+esc(String(e.ts).replace("T"," ").replace("Z",""))+'</div>'+
+      '<div style="width:86px;flex-shrink:0;font-size:12px"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:'+who+';margin-right:6px"></span>'+esc(e.actor)+'</div>'+
+      '<div class="meta"><div style="font-size:13.5px;white-space:normal">'+esc(e.text)+'</div><div class="sub" style="white-space:normal">'+esc(e.phase)+(e.technique?' · '+techLabel(e.technique,e.technique_name):'')+(e.source?' · '+esc(e.source):'')+(withTask?' · '+taskChip(e.task_id):'')+'</div></div>'+
+      '<div style="flex-shrink:0">'+badge(CLAIM,e.claim)+'</div></div>';
+  }
+
+  VIEWS.detections = function(){
+    var d=state.detections.slice(), st=purpleStats(d), obs=observedTechniques();
+    var best=bestOutcome(d);
+    var gaps=Object.keys(obs).filter(function(t){ var b=best[t]; return !b || OUT_RANK[b.outcome]==null || OUT_RANK[b.outcome]<2; }).sort(function(a,b){ var ra=best[a]?(OUT_RANK[best[a].outcome]!=null?OUT_RANK[best[a].outcome]:-0.5):-1, rb=best[b]?(OUT_RANK[best[b].outcome]!=null?OUT_RANK[best[b].outcome]:-0.5):-1; return ra-rb; });
+    var tiles='<div class="grid stat-row">'+
+      statTile("","Detection rate", st.rate==null?"—":st.rate+"%", '<b>'+st.detected+'</b> of '+st.checked+' checked')+
+      statTile("","Prevented", st.prevented, 'blocked outright')+
+      statTile("","Mean time to detect", fmtDur(st.mttd), 'from attack to alert')+
+      statTile("","Not checked yet", st.notChecked, 'of '+st.total+' records')+'</div>';
+    var gapList=gaps.map(function(t){ var o=obs[t], b=best[t]; return '<div class="trow"><div style="width:120px;flex-shrink:0">'+(b?badge(OUT,b.outcome):'<span class="badge t-red"><span class="bdot"></span>No record</span>')+'</div><div class="meta"><div class="title">'+techLabel(t,o.name)+'</div><div class="sub">'+esc(tacticLabel(o.tactic))+' · seen in '+esc(Object.keys(o.sources).join(", "))+'</div></div></div>'; }).join("");
+    return pageHead("Detections","Purple loop: every technique we ran or the adversary used, and whether the defense saw it.")+tiles+
+      '<div style="margin-top:44px">'+card('ATT&amp;CK coverage', attackMatrix(d,obs), '<a class="act" href="api/export/navigator.json" target="_blank">Navigator layer ↗</a>')+'</div>'+
+      '<div class="flexrow" style="margin-top:44px"><div class="flexcell" style="flex:1 1 420px">'+card('Threat-informed gaps <span class="tdesc">— used by the adversary, not detected</span>', gapList||emptyInline("No gaps","Every observed technique has a detection."))+'</div>'+
+      '<div class="flexcell" style="flex:1 1 420px">'+card('Detection backlog', d.filter(function(x){return x.outcome==="none"||x.outcome==="telemetry"||x.outcome==="not_checked";}).map(function(x){return detRow(x,true);}).join("")||emptyInline("Empty",""))+'</div></div>'+
+      '<div style="margin-top:44px">'+card('All detection records', d.sort(function(a,b){return tsOf(b)-tsOf(a);}).map(function(x){return detRow(x,true);}).join("")||emptyInline("No detection records","Each test or incident technique gets one: technique, data source checked, outcome."))+'</div>';
+  };
+  VIEWS.timeline = function(){
+    var ev=state.timeline.slice().filter(matchSearch).sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts);});
+    return pageHead("Timeline","Incident and test events in UTC, oldest first. Claim: OBS/MEAS observed, CODE read in code, INF inferred, HYP hypothesis.")+
+      (ev.length?'<div class="card">'+ev.map(function(e){return tlRow(e,true);}).join("")+'</div>':emptyState("clock","No timeline events",""));
+  };
+  VIEWS.iocs = function(){
+    var l=state.iocs.slice().filter(matchSearch).sort(function(a,b){ var r={high:0,medium:1,low:2}; return (r[a.confidence]-r[b.confidence]) || String(b.last_seen||"").localeCompare(String(a.last_seen||"")); });
+    var act=state.iocs.filter(function(i){return i.status==="active";}).length;
+    var exp='<span class="act" style="gap:14px"><a href="api/export/iocs.csv?status=active,watch" target="_blank">CSV (SIEM)</a> <a href="api/export/iocs.csv?status=active&min_conf=medium&defang=1" target="_blank">CSV defanged</a> <a href="api/export/iocs.stix.json?status=active,watch" target="_blank">STIX 2.1</a></span>';
+    return pageHead("IOCs", act+" active of "+state.iocs.length+". Shown defanged; exports are refanged for tools unless marked.")+card('Indicators', iocTable(l,true), exp);
+  };
+  VIEWS.intel = function(){
+    var acts=state.actors.slice().sort(function(a,b){return String(b.last_seen||"").localeCompare(String(a.last_seen||""));});
+    var obs=observedTechniques();
+    var html=pageHead("Threat intel","Activity clusters (named by behaviour first), their TTPs and infrastructure. Attribution and confidence are explicit.");
+    if(!acts.length) html+=emptyState("shield","No actors or clusters","");
+    acts.forEach(function(a){
+      var iocs=state.iocs.filter(function(i){return i.actor_id===a._id;});
+      var techs=(a.techniques||[]).map(function(t){ var b=bestOutcome(state.detections)[t]; return '<div class="trow" style="padding:7px 0"><div class="meta"><div class="title">'+techLabel(t,(a.technique_names||{})[t])+'</div><div class="sub">'+esc(tacticLabel((a.technique_tactics||{})[t]))+'</div></div>'+(b?badge(OUT,b.outcome):'<span class="badge t-red"><span class="bdot"></span>No detection record</span>')+'</div>'; }).join("");
+      html+='<div style="margin-bottom:56px"><div class="hero" style="padding-bottom:14px"><div style="flex:1 1 420px;min-width:0"><div class="deyebrow">'+esc(a.attribution)+' · confidence '+esc(a.confidence)+(a.source_score?' · source '+esc(a.source_score):'')+' · TLP:'+esc(a.tlp||"AMBER")+'</div><div class="hero-title">'+esc(a.name)+'</div>'+(a.aliases&&a.aliases.length?'<div class="hero-sub">aka '+esc(a.aliases.join(", "))+'</div>':'')+'</div>'+
+        '<div class="hero-nums"><div><div class="hn">'+(a.techniques||[]).length+'</div><div class="hl">techniques</div></div><div><div class="hn">'+iocs.length+'</div><div class="hl">IOCs</div></div><div><div class="hn" style="font-size:15px">'+esc((a.first_seen||"").slice(0,10))+'<br>'+esc((a.last_seen||"").slice(0,10))+'</div><div class="hl">first / last seen</div></div></div></div>'+
+        (a.summary?'<p style="max-width:760px;margin:0 0 24px;color:var(--soft)">'+esc(a.summary)+'</p>':'')+
+        '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px;margin-bottom:28px">'+
+          ['adversary','capability','infrastructure','victim'].map(function(k){ return '<div><div class="tdesc" style="border-bottom:1px solid var(--border);padding-bottom:6px;margin-bottom:6px">'+k.charAt(0).toUpperCase()+k.slice(1)+'</div><div style="font-size:13px;white-space:pre-wrap">'+esc((a.diamond||{})[k]||"—")+'</div></div>'; }).join("")+'</div>'+
+        '<div class="flexrow"><div class="flexcell" style="flex:1 1 380px">'+card('TTPs vs our detection', techs||emptyInline("No techniques",""))+'</div><div class="flexcell" style="flex:1 1 460px">'+card('Infrastructure', iocs.length?iocs.map(function(i){ return '<div class="trow clickrow" data-go="iocs"><div class="meta"><div class="title mono" style="font-size:12.5px;white-space:normal;word-break:break-all">'+esc(defang(i.value,i.type))+'</div><div class="sub">'+esc(i.type)+' · '+esc(i.role||"")+(i.note?' · '+esc(i.note):'')+'</div></div><div style="flex-shrink:0;display:flex;gap:10px">'+badge(CONF,i.confidence)+badge(IOCST,i.status)+'</div></div>'; }).join(""):emptyInline("No IOCs",""))+'</div></div>'+
+        (a.gaps?'<div style="margin-top:24px">'+card('Assumptions &amp; intelligence gaps','<div style="white-space:pre-wrap;font-size:13px">'+esc(a.gaps)+'</div>')+'</div>':'')+'</div>';
+    });
+    return html;
+  };
+
   // ---------- coverage (radar) ----------
   var CATS=[
     {k:"recon",label:"Recon",rx:/\b(nmap|dig|whois|subdom|fingerprint|nuclei|ffuf|gobuster|recon|bbot|httpx|porta|port)\b/i},
     {k:"authz",label:"Auth",rx:/(auth|login|mfa|2fa|sso|jwt|token|sess[aã]o|session|permiss|idor|bola|bfla|admin|privil|senha|password)/i},
     {k:"sqli",label:"SQLi",rx:/(sql|select |union|xp_cmdshell|inje[cç])/i},
     {k:"xss",label:"XSS",rx:/(xss|<script|innerhtml|dom-based|csp)/i},
-    {k:"api",label:"API",rx:/(\/api|apiv2|api_master|graphql|endpoint|\brota|\broute|webhook)/i},
+    {k:"api",label:"API",rx:/(\/api|graphql|endpoint|\brota|\broute|webhook)/i},
     {k:"ssrf",label:"SSRF / files",rx:/(ssrf|redirect|path_local|lfi|leitura de arquivo|file read|copy\(|include)/i},
     {k:"disclosure",label:"Disclosure",rx:/(debug|log viewer|\blogs?\b|vaza|leak|disclos|exp[oõ]e|versionad|stack|hash)/i},
     {k:"headers",label:"Headers / TLS",rx:/(header|cors|tls|hsts|cookie|origin|x-frame)/i}
   ];
-  function coverage(){
+  function coverage(side){ var F=side?ofSide("findings",side):state.findings, Cm=side?ofSide("commands",side):state.commands;
     var cnt={}; CATS.forEach(function(c){ cnt[c.k]=0; });
     function tally(x, text){
       if(x.category && cnt[x.category]!=null){ cnt[x.category]++; return; }
       CATS.forEach(function(c){ if(c.rx.test(text)) cnt[c.k]++; });
     }
-    state.findings.forEach(function(f){ tally(f, [f.title,f.location,f.note].join(" ")); });
-    state.commands.forEach(function(c){ tally(c, [c.tool,c.cmd,c.purpose].join(" ")); });
-    var max=Math.max.apply(null, CATS.map(function(c){return cnt[c.k];}).concat([1]));
-    return CATS.map(function(c){ return {label:c.label, n:cnt[c.k], value:Math.round(100*Math.sqrt(cnt[c.k]/max))}; });
+    F.forEach(function(f){ tally(f, [f.title,f.location,f.note].join(" ")); });
+    Cm.forEach(function(c){ tally(c, [c.tool,c.cmd,c.purpose].join(" ")); });
+    var tested=cnt; cnt={}; CATS.forEach(function(c){ cnt[c.k]=0; });
+    (side==="offense"?[]:state.detections).forEach(function(d){ if(d.outcome!=="detection"&&d.outcome!=="prevention") return; var f=d.finding_id&&byId(state.findings,d.finding_id);
+      tally(d, [d.technique_name,d.procedure,d.expected,d.data_source,f?f.title:"",f?f.location:""].join(" ")); });
+    var det=cnt;
+    var max=Math.max.apply(null, CATS.map(function(c){return tested[c.k];}).concat([1]));
+    return CATS.map(function(c){ return {label:c.label, n:tested[c.k], d:det[c.k], value:Math.round(100*Math.sqrt(tested[c.k]/max)), dvalue:Math.round(100*Math.sqrt(Math.min(det[c.k],max)/max))}; });
   }
   function radarChart(pts){
     var n=pts.length, W=440, H=310, cx=W/2, cy=H/2+2, R=100;
@@ -487,66 +620,330 @@
     var rings=[0.25,0.5,0.75,1].map(function(f){ return '<polygon points="'+poly(f)+'" fill="none" stroke="var(--border)" stroke-width="1"/>'; }).join("");
     var axes=pts.map(function(_,i){ var p=xy(i,R); return '<line x1="'+cx+'" y1="'+cy+'" x2="'+p[0].toFixed(1)+'" y2="'+p[1].toFixed(1)+'" stroke="var(--border)" stroke-width="1"/>'; }).join("");
     var val=function(d){ return R*Math.max(4,d.value)/100; };
+    var dval=function(d){ return R*Math.max(0,d.dvalue||0)/100; };
+    var dpoly='<polygon points="'+poly(dval)+'" fill="var(--t-green)" fill-opacity="0.16" stroke="var(--t-green)" stroke-width="1.4" stroke-linejoin="round"/>';
     var dots=pts.map(function(d,i){ var p=xy(i,val(d)); return '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="2.5" fill="var(--fg)"><title>'+esc(d.label)+': '+d.n+'</title></circle>'; }).join("");
-    var labels=pts.map(function(d,i){ var p=xy(i,R+18), a=(p[0]>cx+3?"start":(p[0]<cx-3?"end":"middle")); return '<text x="'+p[0].toFixed(1)+'" y="'+(p[1]+4).toFixed(1)+'" fill="var(--muted-fg)" font-size="11" text-anchor="'+a+'">'+esc(d.label)+' <tspan fill="var(--soft)">'+d.n+'</tspan></text>'; }).join("");
-    return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:400px;height:auto;display:block;margin:6px auto 0">'+rings+axes+'<polygon points="'+poly(val)+'" fill="var(--fg)" fill-opacity="0.07" stroke="var(--fg)" stroke-width="1.4" stroke-linejoin="round"/>'+dots+labels+'</svg>';
+    var labels=pts.map(function(d,i){ var p=xy(i,R+18), a=(p[0]>cx+3?"start":(p[0]<cx-3?"end":"middle")); return '<text x="'+p[0].toFixed(1)+'" y="'+(p[1]+4).toFixed(1)+'" fill="var(--muted-fg)" font-size="11" text-anchor="'+a+'">'+esc(d.label)+' <tspan fill="var(--soft)">'+d.n+'</tspan>'+(d.d?' <tspan fill="var(--t-green)">'+d.d+'</tspan>':'')+'</text>'; }).join("");
+    return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:400px;height:auto;display:block;margin:6px auto 0">'+rings+axes+'<polygon points="'+poly(val)+'" fill="var(--fg)" fill-opacity="0.07" stroke="var(--fg)" stroke-width="1.4" stroke-linejoin="round"/>'+dpoly+dots+labels+'</svg>'+(pts.some(function(d){return d.d;})?'<div class="chart-legend" style="justify-content:center"><span><i style="background:var(--fg)"></i>tested (commands + findings)</span><span><i style="background:var(--t-green)"></i>detected / prevented by the defense</span></div>':'');
   }
 
-  // ---------- dashboard ----------
+  // ================= sides: offense vs defense =================
+  function sideOf(t){ return t && (t.kind==="incident"||t.kind==="intel") ? "defense" : "offense"; }
+  function sideTasks(side){ return tasksByRecent().filter(function(t){ return sideOf(t)===side; }); }
+  function sideIds(side){ var o={}; state.tasks.forEach(function(t){ if(sideOf(t)===side) o[t._id]=1; }); return o; }
+  function ofSide(coll, side){ var ids=sideIds(side); return state[coll].filter(function(x){ return ids[x.task_id]; }); }
+  function row2(l,r,mt){ return '<div class="flexrow" style="margin-top:'+(mt==null?44:mt)+'px"><div class="flexcell" style="flex:1 1 400px">'+l+'</div><div class="flexcell" style="flex:1 1 400px">'+r+'</div></div>'; }
+  function block(html,mt){ return '<div style="margin-top:'+(mt==null?44:mt)+'px">'+html+'</div>'; }
+  function sum(a){ return a.reduce(function(x,y){return x+y;},0); }
+
+  // ---------- CVSS ----------
+  function cvssBand(s){ return s==null?null: s>=9?"critical": s>=7?"high": s>=4?"medium": s>0?"low":"info"; }
+  function cvssChip(f){
+    if(f.cvss==null) return '<span class="tdesc num" style="width:40px;flex-shrink:0;text-align:right" title="no CVSS vector">—</span>';
+    return '<span class="num" title="'+esc((f.cvss_kind||"CVSS")+" · "+(f.cvss_vector||""))+'" style="width:40px;flex-shrink:0;text-align:right;font-weight:600;color:'+SEV_FILL[cvssBand(f.cvss)]+'">'+Number(f.cvss).toFixed(1)+'</span>';
+  }
+  function cvssHistogram(list){
+    var bins=[0,0,0,0,0,0,0,0,0,0], none=0;
+    list.forEach(function(f){ if(f.cvss==null){ none++; return; } bins[Math.min(9,Math.floor(f.cvss))]++; });
+    var W=520,H=168,pl=10,pr=10,pt=16,pb=24, max=Math.max(1,Math.max.apply(null,bins)), slot=(W-pl-pr)/10, bw=slot*0.68, base=H-pb;
+    var bars=bins.map(function(v,i){ var h=(v/max)*(base-pt), x=pl+i*slot+(slot-bw)/2, b=cvssBand(i+0.5);
+      return '<rect x="'+x.toFixed(1)+'" y="'+(base-h).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(v?Math.max(2,h):0).toFixed(1)+'" rx="1" fill="'+SEV_FILL[b]+'"><title>CVSS '+i+'–'+(i+1)+': '+v+'</title></rect>'+
+        (v?'<text x="'+(x+bw/2).toFixed(1)+'" y="'+(base-h-5).toFixed(1)+'" font-size="11" text-anchor="middle" fill="var(--soft)">'+v+'</text>':''); }).join("");
+    var ax='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+base+'" y2="'+base+'" stroke="var(--border)"/>'+[0,4,7,9,10].map(function(v){ return '<text x="'+(pl+v*slot).toFixed(1)+'" y="'+(H-7)+'" font-size="10.5" fill="var(--muted-fg)" text-anchor="middle">'+v+'</text>'; }).join("");
+    var sc=list.filter(function(f){return f.cvss!=null;}), mean=sc.length?sum(sc.map(function(f){return f.cvss;}))/sc.length:null;
+    return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">'+bars+ax+'</svg><div class="chart-legend"><span><i style="background:var(--muted-fg)"></i>low</span><span><i style="background:var(--t-amber)"></i>medium</span><span><i style="background:var(--t-red)"></i>high</span><span><i style="background:var(--t-rose)"></i>critical</span></div><div class="tdesc" style="margin-top:6px">'+sc.length+' scored'+(mean!=null?' · mean <b>'+mean.toFixed(1)+'</b>':'')+' · '+none+' without vector</div>';
+  }
+
+  // ---------- simple bars ----------
+  function hbars(rows){ // rows: [{label, n, color, sub}]
+    var max=Math.max.apply(null,[1].concat(rows.map(function(r){return r.n;})));
+    return rows.map(function(r){ return '<div class="sev-row"><span style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(r.label)+'</span><div class="sev-track"><span style="width:'+Math.round(100*r.n/max)+'%;background:'+(r.color||"var(--soft)")+'"></span></div><span class="sev-count num">'+r.n+'</span></div>'; }).join("");
+  }
+  var OCOL={prevention:"var(--t-green)",detection:"var(--t-green)",telemetry:"var(--t-amber)",none:"var(--t-red)",uncovered:"var(--t-red)",not_checked:"var(--border)",not_verifiable:"var(--border)"};
+  function ladderBar(dets){
+    var keys=["prevention","detection","telemetry","none","not_checked","not_verifiable"], c={}; keys.forEach(function(k){c[k]=0;});
+    dets.forEach(function(d){ if(c[d.outcome]!=null) c[d.outcome]++; });
+    var tot=Math.max(1,dets.length);
+    var bar='<div style="display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--border);margin:6px 0 12px">'+keys.map(function(k){ return c[k]?'<span title="'+esc(OUT[k][0])+': '+c[k]+'" style="width:'+(100*c[k]/tot)+'%;background:'+OCOL[k]+(k==="prevention"?';opacity:1':k==="detection"?';opacity:.65':'')+'"></span>':''; }).join("")+'</div>';
+    return bar+'<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px 18px">'+keys.map(function(k){ return '<div><div class="num" style="font-size:20px;font-weight:500">'+c[k]+'</div><div class="tdesc" style="font-size:11.5px"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:'+OCOL[k]+'"></i>'+esc(OUT[k][0])+'</div></div>'; }).join("")+'</div>';
+  }
+  function tacticCoverage(dets, obs){
+    var best=bestOutcome(dets), techs={};
+    Object.keys(best).forEach(function(t){ techs[t]={tactic:best[t].tactic||"unmapped", o:best[t].outcome}; });
+    Object.keys(obs||{}).forEach(function(t){ if(!techs[t]) techs[t]={tactic:obs[t].tactic||"unmapped", o:"uncovered"}; });
+    var by={}; Object.keys(techs).forEach(function(t){ var x=techs[t]; var g=by[x.tactic]=by[x.tactic]||{good:0,log:0,bad:0,unk:0};
+      if(x.o==="detection"||x.o==="prevention") g.good++; else if(x.o==="telemetry") g.log++; else if(x.o==="none"||x.o==="uncovered") g.bad++; else g.unk++; });
+    var cols=TACTICS.concat(["unmapped"]).filter(function(k){return by[k];});
+    if(!cols.length) return '<div class="tdesc">No techniques yet.</div>';
+    var max=Math.max.apply(null,cols.map(function(k){ var g=by[k]; return g.good+g.log+g.bad+g.unk; }));
+    return cols.map(function(k){ var g=by[k], n=g.good+g.log+g.bad+g.unk;
+      function seg(v,col,lbl){ return v?'<span title="'+lbl+': '+v+'" style="width:'+(100*v/max)+'%;background:'+col+'"></span>':''; }
+      return '<div class="sev-row"><span style="font-size:12.5px">'+esc(tacticLabel(k))+'</span><div class="sev-track" style="display:flex;background:transparent">'+seg(g.good,"var(--t-green)","detected/prevented")+seg(g.log,"var(--t-amber)","logged only")+seg(g.bad,"var(--t-red)","not seen")+seg(g.unk,"var(--border)","not checked")+'</div><span class="sev-count num">'+g.good+'/'+n+'</span></div>'; }).join("")+
+      '<div class="chart-legend" style="margin-top:10px"><span><i style="background:var(--t-green)"></i>detected / prevented</span><span><i style="background:var(--t-amber)"></i>logged only</span><span><i style="background:var(--t-red)"></i>not seen</span><span><i style="background:var(--border)"></i>not checked</span><span>n = detected / techniques</span></div>';
+  }
+
+  // ---------- incident waves & metrics ----------
+  function incidentWaves(tid){
+    var ev=ofTask("timeline",tid).slice().sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts);}), groups={}, order=[];
+    if(ev.some(function(e){return e.wave;})){
+      ev.forEach(function(e){ var k=e.wave||"—"; if(!groups[k]){ groups[k]=[]; order.push(k); } groups[k].push(e); });
+    } else {
+      var k=1, lastA=null;
+      ev.forEach(function(e){ var t=Date.parse(e.ts); if(e.actor==="attacker"){ if(lastA!=null && t-lastA>86400000) k++; lastA=t; } var key="Wave "+k; if(!groups[key]){ groups[key]=[]; order.push(key); } groups[key].push(e); });
+    }
+    return order.map(function(k){
+      var g=groups[k], att=g.filter(function(e){return e.actor==="attacker";});
+      if(!att.length) return null;
+      var start=Date.parse(att[0].ts), end=Date.parse(att[att.length-1].ts);
+      var def=g.filter(function(e){return e.actor==="defender" && Date.parse(e.ts)>=start;});
+      var cont=def.filter(function(e){return e.phase==="containment";})[0], erad=def.filter(function(e){return e.phase==="eradication";})[0];
+      var after=cont?att.filter(function(e){return Date.parse(e.ts)>Date.parse(cont.ts);}):[];
+      var techs={}; att.forEach(function(e){ if(e.technique) techs[e.technique]=1; });
+      return { name:k, start:start, end:end, dur:(end-start)/1000, ttd:def[0]?(Date.parse(def[0].ts)-start)/1000:null,
+        ttc:cont?(Date.parse(cont.ts)-start)/1000:null, tte:erad?(Date.parse(erad.ts)-start)/1000:null,
+        afterN:after.length, afterDur:after.length?(end-Date.parse(cont.ts))/1000:0, attN:att.length, techN:Object.keys(techs).length };
+    }).filter(Boolean);
+  }
+  function fmtUTC(ms){ var d=new Date(ms); function p(n){return (n<10?"0":"")+n;} return p(d.getUTCDate())+"/"+p(d.getUTCMonth()+1)+" "+p(d.getUTCHours())+":"+p(d.getUTCMinutes()); }
+  function wavesTable(w){
+    if(!w.length) return '<div class="tdesc">No attacker events in the timeline.</div>';
+    function cell(v,hint){ return '<td class="num" style="white-space:nowrap">'+v+(hint?'<div class="tdesc" style="font-size:11px">'+hint+'</div>':'')+'</td>'; }
+    return '<div class="tbl-wrap"><table class="tbl"><tr><th>Wave</th><th>Start (UTC)</th><th>Attacker active</th><th title="first defender action after the wave started">Time to detect</th><th>Time to contain</th><th>Time to eradicate</th><th title="attacker events after the first containment">Active after containment</th></tr>'+
+      w.map(function(x){ return '<tr><td><b>'+esc(x.name)+'</b><div class="tdesc" style="font-size:11px">'+x.attN+' events · '+x.techN+' techniques</div></td>'+cell(fmtUTC(x.start))+cell(x.attN===1?'single event':fmtDur(x.dur))+
+        cell(fmtDur(x.ttd), x.ttd!=null&&x.ttd>86400?'<span style="color:var(--t-red)">late detection</span>':'')+cell(fmtDur(x.ttc))+cell(fmtDur(x.tte))+
+        cell(x.afterN?'<span style="color:var(--t-red);font-weight:600">'+fmtDur(x.afterDur)+'</span>':'—', x.afterN?x.afterN+' events after':'')+'</tr>'; }).join("")+'</table></div>';
+  }
+  function metricGrid(ms){
+    if(!ms||!ms.length) return '<div class="tdesc">No impact metrics recorded (task.metrics).</div>';
+    return '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:22px 24px">'+ms.map(function(m){
+      var v=typeof m.value==="number"?m.value.toLocaleString("pt-BR"):esc(m.value);
+      return '<div title="'+esc(m.note||"")+'"><div class="num" style="font-size:24px;font-weight:500;letter-spacing:-.02em">'+v+'</div><div style="font-size:12.5px">'+esc(m.label)+'</div>'+(m.note?'<div class="tdesc" style="font-size:11px;line-height:1.35;margin-top:2px">'+esc(m.note)+'</div>':'')+'</div>'; }).join("")+'</div>';
+  }
+  var NIST_F={none:"None",low:"Low",medium:"Medium",high:"High"}, NIST_R={regular:"Regular",supplemented:"Supplemented",extended:"Extended",not_recoverable:"Not recoverable"};
+  function nistImpact(t){
+    var n=t.nist_impact; if(!n) return '';
+    var info=(n.information||[]).map(function(x){return ({privacy:"Privacy breach",proprietary:"Proprietary breach",integrity:"Integrity loss",none:"None"})[x]||x;}).join(" · ");
+    function it(k,v){ return '<div><div class="tdesc" style="font-size:11.5px">'+k+'</div><div style="font-size:13.5px;margin-top:2px">'+esc(v||"—")+'</div></div>'; }
+    return '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px 24px">'+it("Severity", (t.severity||"—").replace(/^./,function(c){return c.toUpperCase();}))+it("Functional impact",NIST_F[n.functional]||n.functional)+it("Information impact",info)+it("Recoverability",NIST_R[n.recoverability]||n.recoverability)+'</div>'+(n.note?'<div class="tdesc" style="font-size:11.5px;margin-top:10px">'+esc(n.note)+'</div>':'');
+  }
+
+  // ---------- swimlane timeline ----------
+  var PHASE_COL={preparation:"var(--muted-fg)",attack:"var(--t-red)",detection:"var(--t-blue)",analysis:"var(--t-blue)",containment:"var(--t-amber)",eradication:"var(--t-green)",recovery:"var(--t-green)","post-incident":"var(--t-violet)"};
+  function swimlane(events){
+    var ev=events.slice().sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts);});
+    if(!ev.length) return '<div class="tdesc">No events.</div>';
+    var segs=[], cur=null, GAP=6*3600e3;
+    ev.forEach(function(e){ var t=Date.parse(e.ts); if(!cur || t-cur.end>GAP){ cur={start:t,end:t,ev:[]}; segs.push(cur); } cur.end=t; cur.ev.push(e); });
+    var lanes=["attacker","defender","system"]; if(ev.some(function(e){return e.actor==="tester";})) lanes.push("tester");
+    var W=1000, left=84, right=14, brk=46, top=34, laneH=36, H=top+lanes.length*laneH+34;
+    var usable=W-left-right-brk*(segs.length-1), wts=segs.map(function(s){ return Math.sqrt((s.end-s.start)/60000+40); }), tot=sum(wts), x0=left;
+    segs.forEach(function(s,i){ s.x=x0; s.w=usable*wts[i]/tot; x0+=s.w+brk; });
+    function X(t){ for(var i=0;i<segs.length;i++){ var s=segs[i]; if(t>=s.start&&t<=s.end){ return s.end===s.start ? s.x+s.w/2 : s.x+8+(s.w-16)*(t-s.start)/(s.end-s.start); } } return left; }
+    var g='';
+    lanes.forEach(function(l,i){ var y=top+i*laneH+laneH/2; g+='<text x="0" y="'+(y+4)+'" font-size="11.5" fill="var(--muted-fg)">'+l+'</text><line x1="'+left+'" x2="'+(W-right)+'" y1="'+y+'" y2="'+y+'" stroke="var(--border)" stroke-dasharray="2 4"/>'; });
+    segs.forEach(function(s,i){
+      g+='<rect x="'+s.x.toFixed(1)+'" y="'+(top-4)+'" width="'+s.w.toFixed(1)+'" height="'+(lanes.length*laneH+8)+'" rx="4" fill="var(--fg)" opacity="0.025"/>';
+      g+='<text x="'+(s.x+4).toFixed(1)+'" y="'+(top-12)+'" font-size="11" fill="var(--soft)">'+fmtUTC(s.start)+'</text>';
+      if(s.end-s.start>30*60e3) g+='<text x="'+(s.x+s.w-4).toFixed(1)+'" y="'+(H-14)+'" font-size="10.5" fill="var(--muted-fg)" text-anchor="end">'+fmtUTC(s.end).slice(6)+'</text><text x="'+(s.x+4).toFixed(1)+'" y="'+(H-14)+'" font-size="10.5" fill="var(--muted-fg)">'+fmtUTC(s.start).slice(6)+'</text>';
+      if(i<segs.length-1){ var nx=segs[i+1], bx=s.x+s.w+brk/2, gapH=(nx.start-s.end)/3600e3;
+        g+='<text x="'+bx.toFixed(1)+'" y="'+(top+lanes.length*laneH/2+4)+'" font-size="11" fill="var(--muted-fg)" text-anchor="middle">⋯</text><text x="'+bx.toFixed(1)+'" y="'+(top+lanes.length*laneH/2+18)+'" font-size="10" fill="var(--muted-fg)" text-anchor="middle">'+(gapH>=48?Math.round(gapH/24)+"d":Math.round(gapH)+"h")+'</text>'; }
+    });
+    ev.forEach(function(e){ if(e.actor==="defender"&&e.phase==="containment"){ var x=X(Date.parse(e.ts)); g+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+(top-2)+'" y2="'+(top+lanes.length*laneH+2)+'" stroke="var(--t-amber)" stroke-width="1" stroke-dasharray="3 3" opacity="0.8"/>'; } });
+    var seen={};
+    ev.forEach(function(e){ var li=lanes.indexOf(e.actor); if(li<0) li=lanes.indexOf("system"); var x=X(Date.parse(e.ts)), y=top+li*laneH+laneH/2;
+      var key=Math.round(x/4)+"_"+li; var off=(seen[key]=(seen[key]||0)+1)-1; y+= (off%2?1:-1)*Math.ceil(off/2)*7;
+      g+='<circle class="tlpt" data-tl="'+esc(e._id)+'" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="5.5" fill="'+(PHASE_COL[e.phase]||"var(--soft)")+'" fill-opacity="'+(e.claim==="HYP"||e.claim==="INF"?0.35:0.9)+'" stroke="'+(PHASE_COL[e.phase]||"var(--soft)")+'" stroke-width="1.2" style="cursor:pointer"><title>'+esc(String(e.ts).replace("T"," ").replace("Z"," UTC")+" · "+e.claim+(e.technique?" · "+e.technique:"")+"\n"+e.text)+'</title></circle>'; });
+    var used={}; ev.forEach(function(e){used[e.phase]=1;});
+    return '<div style="overflow-x:auto"><svg viewBox="0 0 '+W+' '+H+'" style="width:100%;min-width:760px;height:auto;display:block">'+g+'</svg></div><div class="chart-legend">'+Object.keys(PHASE_COL).filter(function(k){return used[k];}).map(function(k){return '<span><i style="background:'+PHASE_COL[k]+'"></i>'+esc(k)+'</span>';}).join("")+'<span><i style="background:transparent;border-left:1px dashed var(--t-amber);border-radius:0"></i>containment</span><span>faded = inferred / hypothesis · ⋯ = time skipped · hover a dot</span></div>';
+  }
+
+  // ---------- attack chain graph ----------
+  function attackChain(events, dets){
+    var att=events.filter(function(e){return e.actor==="attacker"&&e.technique;}).sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts);});
+    if(!att.length) return '<div class="tdesc">No attacker events with an ATT&amp;CK technique.</div>';
+    var best=bestOutcome(dets), nodes={}, seq=[];
+    att.forEach(function(e){ var n=nodes[e.technique]=nodes[e.technique]||{id:e.technique,name:e.technique_name||"",tactic:e.tactic||"unmapped",first:Date.parse(e.ts),n:0}; n.n++; if(seq[seq.length-1]!==e.technique) seq.push(e.technique); });
+    var cols=TACTICS.concat(["unmapped"]).filter(function(t){ return Object.keys(nodes).some(function(k){return nodes[k].tactic===t;}); });
+    var colW=168, nW=140, nH=50, gy=18, pt=34, pl=8, rows=0;
+    cols.forEach(function(c,ci){ var list=Object.keys(nodes).map(function(k){return nodes[k];}).filter(function(n){return n.tactic===c;}).sort(function(a,b){return a.first-b.first;});
+      list.forEach(function(n,ri){ n.x=pl+ci*colW; n.y=pt+ri*(nH+gy); }); rows=Math.max(rows,list.length); });
+    var W=pl*2+cols.length*colW-(colW-nW), H=pt+rows*(nH+gy)+40;
+    var pairs={}; for(var i=1;i<seq.length;i++){ var k=seq[i-1]+">"+seq[i]; pairs[k]=(pairs[k]||0)+1; }
+    var edges=Object.keys(pairs).map(function(k){ var p=k.split(">"), a=nodes[p[0]], b=nodes[p[1]], fwd=b.x>a.x, w=1+Math.log(pairs[k])*0.9, d;
+      if(fwd){ var x1=a.x+nW, y1=a.y+nH/2, x2=b.x, y2=b.y+nH/2, mx=(x1+x2)/2; d='M'+x1+','+y1+' C'+mx+','+y1+' '+mx+','+y2+' '+(x2-3)+','+y2; }
+      else { var x1=a.x+nW/2, y1=a.y+nH, x2=b.x+nW/2, y2=b.y+nH, low=Math.max(y1,y2)+28+Math.abs(x1-x2)*0.08; d='M'+x1+','+y1+' C'+x1+','+low+' '+x2+','+low+' '+x2+','+(y2+3); }
+      return '<path d="'+d+'" fill="none" stroke="var(--soft)" stroke-opacity="'+(fwd?0.55:0.35)+'" stroke-width="'+w.toFixed(1)+'"'+(fwd?'':' stroke-dasharray="4 4"')+' marker-end="url(#ah)"><title>'+esc(p[0]+" → "+p[1]+" ("+pairs[k]+"×)")+'</title></path>'; }).join("");
+    var heads=cols.map(function(c,ci){ return '<text x="'+(pl+ci*colW)+'" y="16" font-size="11" fill="var(--muted-fg)">'+esc(tacticLabel(c))+'</text>'; }).join("");
+    var boxes=Object.keys(nodes).map(function(k){ var n=nodes[k], b=best[k], o=b?b.outcome:"uncovered", col=OCOL[o]||"var(--border)", lbl=o==="uncovered"?"no record":(OUT[o]||[o])[0];
+      var nm=n.name.length>22?n.name.slice(0,21)+"…":n.name;
+      return '<g style="cursor:pointer" data-gotech="'+esc(k)+'"><rect x="'+n.x+'" y="'+n.y+'" width="'+nW+'" height="'+nH+'" rx="7" fill="'+col+'" fill-opacity="0.10" stroke="'+col+'" stroke-width="1.3"/>'+
+        '<text x="'+(n.x+10)+'" y="'+(n.y+18)+'" font-size="12" font-weight="600" fill="var(--fg)" font-family="var(--mono)">'+esc(k)+'</text><text x="'+(n.x+nW-8)+'" y="'+(n.y+18)+'" font-size="10.5" fill="var(--muted-fg)" text-anchor="end">'+n.n+'×</text>'+
+        '<text x="'+(n.x+10)+'" y="'+(n.y+32)+'" font-size="11" fill="var(--soft)">'+esc(nm)+'</text><text x="'+(n.x+10)+'" y="'+(n.y+44)+'" font-size="10.5" fill="'+col+'">'+esc(lbl)+'</text>'+
+        '<title>'+esc(k+" "+n.name+" · "+n.n+" events · defense: "+lbl)+'</title></g>'; }).join("");
+    return '<div style="overflow-x:auto"><svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" style="max-width:100%;height:auto;display:block"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--soft)" fill-opacity="0.7"/></marker></defs>'+heads+edges+boxes+'</svg></div>'+
+      '<div class="chart-legend"><span>Columns = ATT&amp;CK tactics · arrows = order the attacker used them (dashed = went back to an earlier tactic) · box color = what the defense saw</span></div>';
+  }
+
+  // ---------- detection table + drawer ----------
+  function detLine(d, withTask){
+    var f=d.finding_id&&byId(state.findings,d.finding_id);
+    return '<div class="trow clickrow" data-det="'+esc(d._id)+'" style="gap:12px"><div style="width:112px;flex-shrink:0">'+badge(OUT,d.outcome)+'</div>'+
+      '<div class="meta"><div class="title">'+techLabel(d.technique,d.technique_name)+'</div><div class="sub">'+esc(tacticLabel(d.tactic))+(d.data_source?' · '+esc(d.data_source):'')+(withTask?' · '+esc(taskTitle(d.task_id)):'')+(f?' · '+esc(f.ref||"")+(f.cvss!=null?' (CVSS '+Number(f.cvss).toFixed(1)+')':''):'')+'</div></div>'+
+      '<div style="flex-shrink:0">'+badge(RULE,d.rule_status||"none")+'</div></div>';
+  }
+  function openDetDetail(id){
+    var d=byId(state.detections,id); if(!d) return; var f=d.finding_id&&byId(state.findings,d.finding_id);
+    function sec(k,v,pre){ return v?'<div class="drow"><div class="dk">'+k+'</div>'+(pre?'<pre>'+esc(v)+'</pre>':'<div style="font-size:13px;white-space:pre-wrap">'+esc(v)+'</div>')+'</div>':''; }
+    openDrawer('<span class="dclose" data-dclose>'+icon("x")+'</span><div class="deyebrow">Detection · '+taskChip(d.task_id)+'</div><h2>'+esc(d.technique)+' '+esc(d.technique_name||"")+'</h2>'+
+      '<div class="dmeta">'+badge(OUT,d.outcome)+badge(RULE,d.rule_status||"none")+'<span class="badge t-neutral"><span class="bdot"></span>'+esc(tacticLabel(d.tactic))+'</span>'+(d.mode?'<span class="badge t-neutral"><span class="bdot"></span>'+esc(d.mode)+'</span>':'')+'</div>'+
+      sec("What the attacker did", d.procedure)+sec("What the defense should see", d.expected)+sec("Where we looked", d.data_source)+sec("Query", d.query, true)+
+      sec("Attack / detect (UTC)", (d.ts_attack||"—")+"  →  "+(d.ts_detect||"no alert")+(d.ts_attack&&d.ts_detect?"   (TTD "+fmtDur((Date.parse(d.ts_detect)-Date.parse(d.ts_attack))/1000)+")":""))+
+      sec("Notes", d.note)+(d.rule_path?sec("Rule", d.rule_path):'')+
+      (f?'<div class="drow"><div class="dk">Vulnerability exploited</div>'+findRow(f,false)+'</div>':''));
+  }
+  function openTlDetail(id){
+    var e=byId(state.timeline,id); if(!e) return;
+    openDrawer('<span class="dclose" data-dclose>'+icon("x")+'</span><div class="deyebrow">Timeline · '+taskChip(e.task_id)+'</div><h2 style="font-size:17px">'+esc(e.text)+'</h2>'+
+      '<div class="dmeta">'+badge(CLAIM,e.claim)+'<span class="badge t-neutral"><span class="bdot"></span>'+esc(e.actor)+'</span><span class="badge t-neutral"><span class="bdot"></span>'+esc(e.phase)+'</span>'+(e.wave?'<span class="badge t-neutral"><span class="bdot"></span>'+esc(e.wave)+'</span>':'')+'</div>'+
+      '<div class="drow"><div class="dk">When (UTC)</div><div class="mono">'+esc(e.ts)+'</div></div>'+(e.technique?'<div class="drow"><div class="dk">Technique</div>'+techLabel(e.technique,e.technique_name)+' · '+esc(tacticLabel(e.tactic))+'</div>':'')+
+      (e.source?'<div class="drow"><div class="dk">Source</div><div style="font-size:13px">'+esc(e.source)+'</div></div>':''));
+  }
+  function tlGrouped(list, withTask){
+    var ev=list.slice().sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts);}), out='', day=null;
+    ev.forEach(function(e){ var d=String(e.ts).slice(0,10); if(d!==day){ day=d; out+='<div class="tdesc" style="margin:18px 0 2px;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase">'+esc(d)+'</div>'; }
+      out+=tlRow(e,withTask).replace('<div class="trow"','<div class="trow clickrow" data-tl="'+esc(e._id)+'"'); });
+    return out;
+  }
+
+  // ---------- incident panel (task overview on the defense side) ----------
+  function incidentPanel(x){
+    var tid=x._id, ev=ofTask("timeline",tid), dets=ofTask("detections",tid), vul=ofTask("findings",tid).sort(function(a,b){return (b.cvss||0)-(a.cvss||0);});
+    var waves=incidentWaves(tid), ps=purpleStats(dets);
+    return card('Impact classification <span class="tdesc">— NIST SP 800-61</span>', nistImpact(x)||'<div class="tdesc">Not classified (task.nist_impact).</div>')+
+      block(card('Response times per wave', wavesTable(waves)),36)+
+      block(card('Impact in numbers', metricGrid(x.metrics)),36)+
+      block(card('Timeline', swimlane(ev), '<span class="act" data-task="'+esc(tid)+'" data-tab="timeline">Events</span>'),36)+
+      block(card('Attack chain', attackChain(ev,dets), '<span class="act" data-task="'+esc(tid)+'" data-tab="defense">Detections</span>'),36)+
+      row2(card('Defense coverage by tactic', tacticCoverage(dets, observedTechniques(tid))),
+           card('Exploited vulnerabilities <span class="tdesc">— by CVSS</span>', vul.slice(0,8).map(function(f){return findRow(f,false);}).join("")||emptyInline("None recorded","")),36)+
+      row2(card('Detection outcomes', ladderBar(dets)+'<div class="tdesc" style="margin-top:12px">Detection rate <b>'+(ps.rate==null?"—":ps.rate+"%")+'</b> of '+ps.checked+' checked · MTTD '+fmtDur(ps.mttd)+'</div>'),
+           card('IOCs by type', hbars(countBy(ofTask("iocs",tid),"type").map(function(r){return {label:r.k,n:r.n};}))),36);
+  }
+  function countBy(list,f){ var c={}; list.forEach(function(x){ var k=x[f]||"—"; c[k]=(c[k]||0)+1; }); return Object.keys(c).map(function(k){return {k:k,n:c[k]};}).sort(function(a,b){return b.n-a.n;}); }
+
+  // ================= OFFENSE dashboard =================
   VIEWS.dashboard = function(){
-    var t=state.tasks, f=state.findings, cur=currentTask();
+    var t=sideTasks("offense"), f=ofSide("findings","offense"), cur=t[0];
     var open=f.filter(isOpen), sc=sevCounts(open);
     var running=t.filter(function(x){return x.status==="running";}).length, done=t.filter(function(x){return x.status==="done";}).length;
     var verified=f.filter(function(x){return x.verification==="verified";}).length;
-    var toRevoke=state.credentials.filter(function(c){return c.status==="to_revoke"||c.status==="active";}).length;
-    var hero = cur ? '<div class="hero clickrow" data-task="'+esc(cur._id)+'"><div style="min-width:0;flex:1 1 420px"><div class="deyebrow">Most recent operation · '+fmtRel((taskMeta[cur._id]||{}).last)+'</div>'+
+    var scored=open.filter(function(x){return x.cvss!=null;}), maxC=scored.length?Math.max.apply(null,scored.map(function(x){return x.cvss;})):null;
+    var hero = cur ? '<div class="hero clickrow" data-task="'+esc(cur._id)+'"><div style="min-width:0;flex:1 1 420px"><div class="deyebrow">Offense · most recent operation · '+fmtRel((taskMeta[cur._id]||{}).last)+'</div>'+
         '<div class="hero-title">'+esc(cur.title||cur._id)+'</div><div class="hero-sub">'+esc(cur.target||"")+'</div></div>'+
-        '<div class="hero-nums"><div><div class="hn">'+ofTask("findings",cur._id).length+'</div><div class="hl">findings</div></div>'+
-        '<div><div class="hn">'+ofTask("commands",cur._id).length+'</div><div class="hl">commands</div></div>'+
+        '<div class="hero-nums"><div><div class="hn">'+ofTask("findings",cur._id).length+'</div><div class="hl">findings</div></div><div><div class="hn">'+ofTask("commands",cur._id).length+'</div><div class="hl">commands</div></div>'+
         '<div><div class="hn">'+(cur.progress||0)+'%</div><div class="hl">'+esc((TASK[cur.status]||[cur.status])[0])+'</div></div></div></div>'
-      : emptyState("target","No tasks yet","");
+      : emptyState("target","No offensive operations yet","");
     var tiles='<div class="grid stat-row">'+
-      statTile("target","Tasks", t.length, '<b>'+running+'</b> running · <b>'+done+'</b> done')+
+      statTile("target","Operations", t.length, '<b>'+running+'</b> running · <b>'+done+'</b> done')+
       statTile("bug","Findings", f.length, '<b>'+open.length+'</b> open · <b>'+verified+'</b> verified')+
       statTile("shield","Critical + high open", sc.critical+sc.high, '<b>'+sc.critical+'</b> critical · <b>'+sc.high+'</b> high')+
-      statTile("shieldcheck","Credentials to revoke", toRevoke, '<b>'+state.retests.length+'</b> retests run')+'</div>';
-    var recentTasks=tasksByRecent().slice(0,6).map(function(x){ return taskRow(x,true); }).join("") || emptyInline("No tasks yet","");
-    var top=open.slice().sort(bySeverity).slice(0,6).map(function(x){ return '<div class="trow clickrow" data-finding="'+esc(x._id)+'" style="gap:12px"><span style="width:70px;flex-shrink:0">'+badge(SEV,x.severity)+'</span><div class="meta"><div class="title">'+(x.ref?'<span class="tdesc mono">'+esc(x.ref)+'</span> ':'')+esc(x.title)+'</div><div class="sub">'+esc(taskTitle(x.task_id))+'</div></div><span style="flex-shrink:0">'+badge(VER,x.verification||"unverified")+'</span></div>'; }).join("") || emptyInline("No open findings","");
+      statTile("","CVSS of open findings", maxC==null?"—":maxC.toFixed(1), maxC==null?'no vectors yet':'max · mean <b>'+(sum(scored.map(function(x){return x.cvss;}))/scored.length).toFixed(1)+'</b> · <b>'+scored.length+'</b> of '+open.length+' scored')+'</div>';
+    var top=open.slice().sort(function(a,b){ return ((b.cvss==null?-1:b.cvss)-(a.cvss==null?-1:a.cvss)) || bySeverity(a,b); }).slice(0,7).map(function(x){ return '<div class="trow clickrow" data-finding="'+esc(x._id)+'" style="gap:12px">'+cvssChip(x)+'<span style="width:70px;flex-shrink:0">'+badge(SEV,x.severity)+'</span><div class="meta"><div class="title">'+(x.ref?'<span class="tdesc mono">'+esc(x.ref)+'</span> ':'')+esc(x.title)+'</div><div class="sub">'+esc(taskTitle(x.task_id))+'</div></div></div>'; }).join("") || emptyInline("No open findings","");
     var targets=[], seen={};
-    tasksByRecent().forEach(function(x){ var k=(x.target||"").trim(); if(k && !seen[k]){ seen[k]=1; targets.push(x); } });
+    t.forEach(function(x){ var k=(x.target||"").trim(); if(k && !seen[k]){ seen[k]=1; targets.push(x); } });
     var scope=targets.slice(0,8).map(function(x){ var m=taskMeta[x._id]||{}; return '<div class="trow clickrow" data-task="'+esc(x._id)+'"><div class="meta"><div class="title mono">'+esc(x.target)+'</div><div class="sub">'+esc(x.title)+'</div></div><span class="tdesc num">'+(m.findings||0)+' findings</span><span class="tdesc num" style="width:70px;text-align:right">'+fmtRel(m.last)+'</span></div>'; }).join("");
-    function row(l,r){ return '<div class="flexrow" style="margin-top:44px"><div class="flexcell" style="flex:1 1 400px">'+l+'</div><div class="flexcell" style="flex:1 1 400px">'+r+'</div></div>'; }
+    var cmds=ofSide("commands","offense"), acts=ofSide("activity","offense");
+    var creds=ofSide("credentials","offense"), toRev=creds.filter(function(c){return c.status==="to_revoke"||c.status==="active";}).length;
+    var rts=ofSide("retests","offense"), pend=f.filter(function(x){return x.status==="retest_pending";}).length;
     return hero + tiles +
-      '<div style="margin-top:44px">'+card('Operator activity — last 14 days', activityChart(state.activity.concat(state.commands)))+'</div>'+
-      row(card('Recent tasks', recentTasks, '<span class="act" data-go="tasks">All tasks</span>'),
-          card('Top open findings', top, '<span class="act" data-go="findings">All findings</span>'))+
-      row(card('Open findings', '<div class="tdesc" style="margin:-2px 0 4px">By severity</div>'+severityChart(sc)+'<div class="tdesc" style="margin:22px 0 4px">By verification</div>'+verificationChart(open)),
-          card('Test coverage', '<div class="tdesc" style="margin:-2px 0 4px">Commands + findings per category, all tasks (square-root scale; numbers are counts).</div>'+radarChart(coverage())))+
-      '<div style="margin-top:44px">'+card('Scope &amp; targets', scope||emptyInline("No targets",""), '<span class="act" data-go="assets">Assets</span>')+'</div>';
+      block(card('Operator activity — last 14 days', activityChart(acts.concat(cmds))))+
+      row2(card('Recent operations', t.slice(0,6).map(function(x){ return taskRow(x,true); }).join("")||emptyInline("No operations",""), '<span class="act" data-go="tasks">All operations</span>'),
+           card('Top open findings <span class="tdesc">— by CVSS</span>', top, '<span class="act" data-go="findings">All findings</span>'))+
+      row2(card('Open findings', '<div class="tdesc" style="margin:-2px 0 4px">By severity</div>'+severityChart(sc)+'<div class="tdesc" style="margin:22px 0 4px">By verification</div>'+verificationChart(open)),
+           card('CVSS distribution <span class="tdesc">— open findings</span>', cvssHistogram(open)))+
+      row2(card('Test coverage', '<div class="tdesc" style="margin:-2px 0 4px">Commands + findings per category (square-root scale; numbers are counts).</div>'+radarChart(coverage("offense"))),
+           card('Follow-up', hbars([{label:"Retests",n:rts.length,color:"var(--soft)"},{label:"Pending retest",n:pend,color:"var(--t-amber)"},{label:"Creds to revoke",n:toRev,color:"var(--t-red)"},{label:"Fixed",n:f.filter(function(x){return x.status==="fixed";}).length,color:"var(--t-green)"},{label:"No CVSS yet",n:f.filter(function(x){return x.cvss==null&&x.severity!=="info";}).length,color:"var(--border)"}])+
+             '<div class="tdesc" style="margin-top:14px">Lint: <b>'+Object.keys(lintData).filter(function(k){return sideIds("offense")[k];}).reduce(function(a,k){return a+(lintData[k]||[]).filter(function(i){return i.level!=="info";}).length;},0)+'</b> errors/warnings in offensive records · <span class="act" data-go="quality">Data quality</span></div>'))+
+      block(card('Scope &amp; targets', scope||emptyInline("No targets",""), '<span class="act" data-go="assets">Assets</span>'));
   };
 
+  // ================= DEFENSE dashboard =================
+  VIEWS.defense = function(){
+    var inc=sideTasks("defense"), cur=inc[0], dets=state.detections, ps=purpleStats(dets);
+    var iocAct=state.iocs.filter(function(i){return i.status==="active";}).length, iocWatch=state.iocs.filter(function(i){return i.status==="watch";}).length;
+    var allW=[]; inc.forEach(function(t){ allW=allW.concat(incidentWaves(t._id)); });
+    var ttds=allW.map(function(w){return w.ttd;}).filter(function(v){return v!=null;}).sort(function(a,b){return a-b;});
+    var med=ttds.length?ttds[Math.floor((ttds.length-1)/2)]:null;
+    var hero = cur ? (function(){ var vul=ofTask("findings",cur._id), mx=vul.filter(function(f){return f.cvss!=null;}).map(function(f){return f.cvss;}); var w=incidentWaves(cur._id);
+        return '<div class="hero clickrow" data-task="'+esc(cur._id)+'"><div style="min-width:0;flex:1 1 420px"><div class="deyebrow">Defense · most recent incident · '+fmtRel((taskMeta[cur._id]||{}).last)+'</div>'+
+        '<div class="hero-title">'+esc(cur.title||cur._id)+'</div><div class="hero-sub">'+esc(cur.target||"")+'</div><div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'+(cur.severity?badge(SEV,cur.severity):'')+badge(TASK,cur.status||"running")+'</div></div>'+
+        '<div class="hero-nums"><div><div class="hn">'+w.length+'</div><div class="hl">attack waves</div></div><div><div class="hn">'+ofTask("timeline",cur._id).length+'</div><div class="hl">events</div></div><div><div class="hn">'+Object.keys(observedTechniques(cur._id)).length+'</div><div class="hl">techniques</div></div><div><div class="hn" style="color:'+(mx.length?SEV_FILL[cvssBand(Math.max.apply(null,mx))]:"inherit")+'">'+(mx.length?Math.max.apply(null,mx).toFixed(1):"—")+'</div><div class="hl">max CVSS exploited</div></div></div></div>'; })()
+      : emptyState("shield","No incidents yet","Tasks with kind incident or intel show up here.");
+    var tiles='<div class="grid stat-row">'+
+      statTile("","Incidents", inc.length, '<b>'+inc.filter(function(x){return x.status==="running";}).length+'</b> open')+
+      statTile("","Detection rate", ps.rate==null?"—":ps.rate+"%", '<b>'+ps.detected+'</b> of '+ps.checked+' checked · <b>'+ps.prevented+'</b> prevented')+
+      statTile("","Median time to detect", fmtDur(med), allW.length+' attack waves · slowest <b>'+fmtDur(ttds.length?ttds[ttds.length-1]:null)+'</b>')+
+      statTile("","Active IOCs", iocAct, '<b>'+iocWatch+'</b> on watch · '+state.iocs.length+' total')+'</div>';
+    if(!cur) return hero+tiles;
+    var obs=observedTechniques(), best=bestOutcome(dets);
+    var gaps=Object.keys(obs).filter(function(t){ var b=best[t]; return !b||OUT_RANK[b.outcome]==null||OUT_RANK[b.outcome]<2; }).map(function(t){ var b=best[t]; return {t:t,b:b,r:b?(OUT_RANK[b.outcome]!=null?OUT_RANK[b.outcome]:-0.5):-1}; }).sort(function(a,b){return a.r-b.r;}).slice(0,7)
+      .map(function(g){ return '<div class="trow clickrow" '+(g.b?'data-det="'+esc(g.b._id)+'"':'data-go="detections"')+'><div style="width:112px;flex-shrink:0">'+(g.b?badge(OUT,g.b.outcome):'<span class="badge t-red"><span class="bdot"></span>No record</span>')+'</div><div class="meta"><div class="title">'+techLabel(g.t,obs[g.t].name)+'</div><div class="sub">'+esc(tacticLabel(obs[g.t].tactic))+'</div></div></div>'; }).join("");
+    var acts=state.actors.slice().sort(function(a,b){return String(b.last_seen||"").localeCompare(String(a.last_seen||""));}).slice(0,4).map(function(a){ return '<div class="trow clickrow" data-go="intel"><div class="meta"><div class="title">'+esc(a.name)+'</div><div class="sub">'+esc(a.attribution)+' · confidence '+esc(a.confidence)+' · '+(a.techniques||[]).length+' techniques · '+state.iocs.filter(function(i){return i.actor_id===a._id;}).length+' IOCs</div></div><span class="tdesc num">'+esc((a.last_seen||"").slice(0,10))+'</span></div>'; }).join("");
+    return hero+tiles+
+      block(card('Response times — '+esc(cur.title.length>60?cur.title.slice(0,58)+"…":cur.title), wavesTable(incidentWaves(cur._id)), '<span class="act" data-task="'+esc(cur._id)+'">Incident</span>'))+
+      block(card('Timeline', swimlane(ofTask("timeline",cur._id))))+
+      block(card('Attack chain', attackChain(ofTask("timeline",cur._id), ofTask("detections",cur._id))))+
+      row2(card('Defense coverage by tactic <span class="tdesc">— all incidents + purple tests</span>', tacticCoverage(dets, obs)),
+           card('Detection outcomes', ladderBar(dets), '<span class="act" data-go="detections">Detections</span>'))+
+      row2(card('Threat-informed gaps <span class="tdesc">— used by the adversary, not detected</span>', gaps||emptyInline("No gaps","")),
+           card('Impact in numbers', metricGrid((cur.metrics||[]).slice(0,6)), '<span class="act" data-task="'+esc(cur._id)+'">All</span>'))+
+      row2(card('IOCs by type', hbars(countBy(state.iocs,"type").map(function(r){return {label:r.k,n:r.n};})), '<span class="act" data-go="iocs">IOCs</span>'),
+           card('Threat clusters', acts||emptyInline("No clusters",""), '<span class="act" data-go="intel">Threat intel</span>'));
+  };
+
+  VIEWS.incidents = function(){
+    var t=sideTasks("defense").filter(matchSearch);
+    return pageHead("Incidents","Incident response and intel tasks. Offensive operations live under Offense.")+(t.length?'<div class="card">'+t.map(function(x){ var w=incidentWaves(x._id); return '<div class="trow clickrow" data-task="'+esc(x._id)+'"><div class="meta"><div class="title">'+esc(x.title)+'</div><div class="sub">'+esc(x.target||"")+' · '+w.length+' waves · '+ofTask("timeline",x._id).length+' events · '+ofTask("iocs",x._id).length+' IOCs</div></div>'+(x.severity?badge(SEV,x.severity):'')+'<div style="width:96px;text-align:right">'+badge(TASK,x.status||"running")+'</div><div style="width:66px;text-align:right" class="tdesc num">'+fmtRel((taskMeta[x._id]||{}).last)+'</div></div>'; }).join("")+'</div>':emptyState("shield","No incidents",""));
+  };
   VIEWS.tasks = function(){
-    var t=tasksByRecent().filter(matchSearch);
-    if(!t.length) return pageHead("Tasks","")+loadingNote("tasks")+emptyState("target","No tasks","Tasks created by Claude Code show up here.");
-    return pageHead("Tasks","Ordered by the most recent record written to each task.")+'<div class="card">'+t.map(function(x){return taskRow(x,true);}).join("")+'</div>';
+    var t=sideTasks("offense").filter(matchSearch);
+    if(!t.length) return pageHead("Operations","")+loadingNote("tasks")+emptyState("target","No operations","");
+    return pageHead("Operations","Offensive tasks (pentest, purple), most recent first. Incidents live under Defense.")+'<div class="card">'+t.map(function(x){return taskRow(x,true);}).join("")+'</div>';
+  };
+
+  VIEWS.detections = function(){
+    var d=state.detections.slice(), st=purpleStats(d), obs=observedTechniques(), best=bestOutcome(d);
+    var tiles='<div class="grid stat-row">'+statTile("","Detection rate", st.rate==null?"—":st.rate+"%", '<b>'+st.detected+'</b> of '+st.checked+' checked')+statTile("","Prevented", st.prevented, 'blocked outright')+statTile("","Mean time to detect", fmtDur(st.mttd), 'alert minus attack time')+statTile("","Not checked yet", st.notChecked, 'of '+st.total+' records')+'</div>';
+    var gaps=d.filter(function(x){return x.outcome==="none"||x.outcome==="telemetry"||x.outcome==="not_checked";}).sort(function(a,b){ var r=function(o){return OUT_RANK[o]!=null?OUT_RANK[o]:-1;}; return r(a.outcome)-r(b.outcome); });
+    var byT={}; d.forEach(function(x){ (byT[x.task_id]=byT[x.task_id]||[]).push(x); });
+    return pageHead("Detections","Every technique tested or used by the adversary, and what the defense saw. Click a row for details.")+tiles+
+      row2(card('Outcomes', ladderBar(d)), card('Coverage by tactic', tacticCoverage(d,obs)))+
+      block(card('ATT&amp;CK coverage', attackMatrix(d,obs), '<a class="act" href="api/export/navigator.json" target="_blank">Navigator layer ↗</a>'))+
+      block(card('Backlog <span class="tdesc">— not seen, logged only or not checked</span>', gaps.map(function(x){return detLine(x,true);}).join("")||emptyInline("Empty","")))+
+      Object.keys(byT).map(function(tid){ return block(card(esc(taskTitle(tid)), byT[tid].sort(function(a,b){return TACTICS.indexOf(a.tactic)-TACTICS.indexOf(b.tactic);}).map(function(x){return detLine(x,false);}).join(""), '<span class="act" data-task="'+esc(tid)+'" data-tab="defense">Task</span>'),24); }).join("");
+  };
+  VIEWS.timeline = function(){
+    var tids={}; state.timeline.filter(matchSearch).forEach(function(e){ (tids[e.task_id]=tids[e.task_id]||[]).push(e); });
+    var keys=Object.keys(tids); if(!keys.length) return pageHead("Timeline","")+emptyState("clock","No timeline events","");
+    return pageHead("Timeline","UTC. OBS/MEAS observed, CODE read in code, INF inferred, HYP hypothesis. Click a dot or a row.")+keys.map(function(tid){ return block(card(esc(taskTitle(tid)), swimlane(tids[tid])+'<div style="margin-top:18px">'+tlGrouped(tids[tid],false)+'</div>', '<span class="act" data-task="'+esc(tid)+'">Incident</span>'),0); }).join("");
   };
 
   VIEWS.findings = function(){
-    var f=state.findings.slice().sort(bySeverity).filter(matchSearch);
-    var sc=sevCounts(state.findings.filter(isOpen));
+    var ALL=ofSide("findings","offense"), f=ALL.slice().sort(bySeverity).filter(matchSearch);
+    var sc=sevCounts(ALL.filter(isOpen));
     var summary='<div class="grid stat-row" style="margin-bottom:14px">'+
-      statTile("bug","Total",state.findings.length,'<b>'+state.findings.filter(isOpen).length+'</b> open')+
+      statTile("bug","Total",ALL.length,'<b>'+ALL.filter(isOpen).length+'</b> open')+
       statTile("shield","Critical + High open",sc.critical+sc.high,'<b>'+sc.critical+'</b> crit · <b>'+sc.high+'</b> high')+
-      statTile("shieldcheck","Verified",state.findings.filter(function(x){return x.verification==="verified";}).length,'reproduced with evidence')+
-      statTile("clock","Not verified",state.findings.filter(function(x){return x.verification!=="verified";}).length,'code review / unverified')+'</div>';
-    if(!state.findings.length) return pageHead("Findings","")+loadingNote("findings")+emptyState("bug","No findings","");
+      statTile("shieldcheck","Verified",ALL.filter(function(x){return x.verification==="verified";}).length,'reproduced with evidence')+
+      (function(){ var sc2=ALL.filter(function(x){return x.cvss!=null;}); return statTile("","CVSS scored",sc2.length,sc2.length?'max <b>'+Math.max.apply(null,sc2.map(function(x){return x.cvss;})).toFixed(1)+'</b> · '+(ALL.length-sc2.length)+' without vector':'add cvss_vector to findings'); })()+'</div>';
+    if(!ALL.length) return pageHead("Findings","")+loadingNote("findings")+emptyState("bug","No findings","");
     var groups={}; f.forEach(function(x){ (groups[x.task_id]=groups[x.task_id]||[]).push(x); });
     var html=tasksByRecent().filter(function(t){return groups[t._id];}).map(function(t){ return '<div style="margin-bottom:14px">'+card(icon("target")+esc(t.title), groups[t._id].map(function(x){return findRow(x,false);}).join(""), '<span class="act" data-task="'+esc(t._id)+'">Task '+icon("arrow")+'</span>')+'</div>'; }).join("");
     return pageHead("Findings","Grouped by task, most recent task first.")+summary+html;
   };
 
   VIEWS.exploration = function(){
-    var withGraph=tasksByRecent().filter(function(t){ return ofTask("nodes",t._id).length || ofTask("findings",t._id).length; });
+    var withGraph=sideTasks("offense").filter(function(t){ return ofTask("nodes",t._id).length || ofTask("findings",t._id).length; });
     if(!graphTask || !byId(state.tasks,graphTask)) graphTask = withGraph.length?withGraph[0]._id:null;
     var chips=withGraph.map(function(t){ return '<button class="ttab'+(t._id===graphTask?" active":"")+'" data-gtask="'+esc(t._id)+'">'+esc(t.title.length>46?t.title.slice(0,44)+"…":t.title)+'</button>'; }).join("");
     return pageHead("Exploration graph","Each task has its own graph. Pick a task.")+'<div class="ttabs">'+chips+'</div>'+graphShell();
@@ -729,6 +1126,7 @@
     openDrawer('<span class="dclose" data-dclose>'+icon("x")+'</span>'+
       '<div class="deyebrow">Finding '+esc(x.ref||id)+' · '+taskChip(x.task_id)+'</div><h2>'+esc(x.title||"")+'</h2>'+
       '<div class="dmeta">'+badge(SEV,x.severity||"info")+badge(VER,x.verification||"unverified")+badge(FST,x.status||"open")+(x.target?'<span class="badge t-neutral"><span class="bdot"></span><span class="mono">'+esc(x.target)+'</span></span>':'')+'</div>'+
+      (x.cvss_vector?'<div class="drow"><div class="dk">'+esc(x.cvss_kind||"CVSS")+'</div><div style="display:flex;align-items:baseline;gap:12px"><span class="num" style="font-size:26px;font-weight:600;color:'+SEV_FILL[cvssBand(x.cvss)||"info"]+'">'+(x.cvss!=null?Number(x.cvss).toFixed(1):"?")+'</span><span>'+esc(x.cvss_severity||"")+'</span></div><div class="mono tdesc" style="font-size:11.5px;word-break:break-all;margin-top:4px">'+esc(x.cvss_vector)+'</div></div>':'<div class="drow"><div class="dk">CVSS</div><div class="tdesc">no vector recorded</div></div>')+
       sec("Where", x.location)+sec("Description", x.note)+sec("Steps to reproduce", x.poc, true)+sec("Impact", x.impact)+sec("Fix", x.fix)+
       '<div class="drow"><div class="dk">Proof — commands ('+cmds.length+')</div>'+(cmds.length?cmds.map(function(c){return cmdRow(c,false);}).join(""):'<div class="tdesc">none linked'+(x.verification==="verified"?' — verified without linked proof':'')+'</div>')+'</div>'+
       '<div class="drow"><div class="dk">Proof — evidence ('+evs.length+')</div>'+(evs.length?evs.map(function(e){return '<div class="trow"><div class="meta"><div class="title mono" style="font-size:12px">'+esc(e.filename||e._id)+'</div><div class="sub">'+esc(e.path||"")+'</div></div></div>'+(e.content?'<pre>'+esc(e.content)+'</pre>':'');}).join(""):'<div class="tdesc">none linked</div>')+'</div>'+
@@ -740,21 +1138,27 @@
   function setTaskHash(){ var h="#task/"+encodeURIComponent(taskOpen)+"/"+taskTab; if(location.hash!==h) history.replaceState(null,"",h); }
   function openTask(id, tab){ taskOpen=id; taskTab=tab||"overview"; setTaskHash(); closeDrawer(); render(); try{document.getElementById("content").scrollTop=0;}catch(e){} }
   function backToList(){ taskOpen=null; history.replaceState(null,"","#"+route); render(); updateCounts(); }
-  var TASK_TABS=[["overview","Overview"],["sessions","Commands"],["exploration","Graph"],["findings","Findings"],["evidence","Evidence"],["retests","Retests"],["credentials","Credentials"],["assets","Test assets"],["activity","Activity"],["report","Report"]];
+  var TABS_OFF=[["overview","Overview"],["sessions","Commands"],["exploration","Graph"],["findings","Findings"],["defense","Detection"],["evidence","Evidence"],["retests","Retests"],["credentials","Credentials"],["assets","Test assets"],["activity","Activity"],["report","Report"]];
+  var TABS_DEF=[["overview","Overview"],["timeline","Timeline"],["chain","Attack chain"],["defense","Detections"],["iocs","IOCs"],["findings","Exploited vulns"],["evidence","Evidence"],["activity","Activity"],["report","Report"]];
+  var TASK_TABS=TABS_OFF;
 
   function renderTaskPage(){
     var x=byId(state.tasks, taskOpen), pg=document.getElementById("view"); pg.className="page wide";
     if(!x){ viewEl.innerHTML='<div class="card"><div class="empty">'+icon("target")+'<h3>Task not found</h3><p><span class="act" data-back>Back to tasks</span></p></div></div>'; return; }
-    var cnt={sessions:ofTask("commands",x._id).length, findings:ofTask("findings",x._id).length, evidence:ofTask("evidence",x._id).length, retests:ofTask("retests",x._id).length, credentials:ofTask("credentials",x._id).length, activity:ofTask("activity",x._id).length, exploration:ofTask("nodes",x._id).length};
+    var cnt={sessions:ofTask("commands",x._id).length, findings:ofTask("findings",x._id).length, evidence:ofTask("evidence",x._id).length, retests:ofTask("retests",x._id).length, credentials:ofTask("credentials",x._id).length, activity:ofTask("activity",x._id).length, exploration:ofTask("nodes",x._id).length, defense:ofTask("detections",x._id).length, timeline:ofTask("timeline",x._id).length, iocs:ofTask("iocs",x._id).length};
     var head='<div class="taskhead"><button class="backbtn" data-back title="Back">'+icon("arrowleft")+'</button>'+
       '<div style="flex:1;min-width:0"><div class="taskhead-title">'+esc(x.title||taskOpen)+'</div><div class="taskhead-sub mono">'+esc(x.target||"")+'</div></div>'+
       '<div style="flex-shrink:0">'+badge(TASK,x.status||"planned")+'</div></div>';
+    TASK_TABS=sideOf(x)==="defense"?TABS_DEF:TABS_OFF.filter(function(t){ return t[0]!=="defense" || ofTask("detections",x._id).length; });
+    if(!TASK_TABS.some(function(t){return t[0]===taskTab;})) taskTab="overview";
+    cnt.chain=Object.keys(observedTechniques(x._id)).length;
     var tabs='<div class="ttabs">'+TASK_TABS.map(function(t){ var n=cnt[t[0]]; return '<button class="ttab'+(taskTab===t[0]?" active":"")+'" data-ttab="'+t[0]+'">'+esc(t[1])+(n!=null?' <span class="nav-count">'+n+'</span>':'')+'</button>'; }).join("")+'</div>';
     viewEl.innerHTML=head+tabs+'<div class="ttab-body">'+taskTabBody(x)+'</div>';
   }
 
   function taskTabBody(x){
     var tid=x._id;
+    if(sideOf(x)==="defense" && taskTab==="overview") return incidentPanel(x)+block(card('Data quality', lintRows(lintData[tid])),36);
     var fs=ofTask("findings",tid).sort(bySeverity), evs=ofTask("evidence",tid).sort(function(a,b){return tsOf(a)-tsOf(b);});
     var cmds=ofTask("commands",tid).sort(function(a,b){return tsOf(a)-tsOf(b);});
     var rts=ofTask("retests",tid), creds=ofTask("credentials",tid), acts=ofTask("activity",tid).sort(function(a,b){return tsOf(b)-tsOf(a);});
@@ -791,6 +1195,16 @@
       return as.length? '<div class="card">'+as.map(assetRow).join("")+'</div>' : emptyState("network","No assets linked","Assets with this task in task_ids, or whose value appears in the target.");
     }
     if(taskTab==="activity") return acts.length? '<div class="card">'+acts.map(function(a){return actRow(a,false);}).join("")+'</div>' : emptyState("activity","No activity on this task","");
+    if(sideOf(x)==="defense" && taskTab==="overview") return incidentPanel(x);
+    if(taskTab==="chain") return card('Attack chain', attackChain(ofTask("timeline",tid), ofTask("detections",tid)))+block(card('Defense coverage by tactic', tacticCoverage(ofTask("detections",tid), observedTechniques(tid))),36);
+    if(taskTab==="defense"){
+      var dd=ofTask("detections",tid), pst=purpleStats(dd), ob=observedTechniques(tid);
+      return '<div class="grid stat-row">'+statTile("","Detection rate",pst.rate==null?"—":pst.rate+"%",'<b>'+pst.detected+'</b> of '+pst.checked+' checked')+statTile("","Prevented",pst.prevented,"")+statTile("","Mean time to detect",fmtDur(pst.mttd),"")+statTile("","Not checked",pst.notChecked,'of '+pst.total)+'</div>'+
+        '<div style="margin-top:36px">'+card('ATT&amp;CK coverage', attackMatrix(dd,ob), '<a class="act" href="api/export/navigator.json?task='+encodeURIComponent(tid)+'" target="_blank">Navigator layer ↗</a>')+'</div>'+
+        '<div style="margin-top:36px">'+card('Detection records <span class="tdesc">— click for details</span>', dd.slice().sort(function(a,b){return TACTICS.indexOf(a.tactic)-TACTICS.indexOf(b.tactic);}).map(function(d){return detLine(d,false);}).join("")||emptyInline("No detection records","For each finding/technique: which log was checked and what the defense saw."))+'</div>';
+    }
+    if(taskTab==="timeline"){ var tl=ofTask("timeline",tid); return tl.length?card('Timeline', swimlane(tl))+block(card('Events <span class="tdesc">— UTC, by day</span>', tlGrouped(tl,false)),36):emptyState("clock","No timeline events",""); }
+    if(taskTab==="iocs") return card('Indicators', iocTable(ofTask("iocs",tid),false), '<a class="act" href="api/export/iocs.stix.json?task='+encodeURIComponent(tid)+'" target="_blank">STIX 2.1 ↗</a>');
     if(taskTab==="report") return reportHtml(x,fs,evs,cmds,rts,creds);
     return "";
   }
@@ -832,13 +1246,13 @@
   // ---------- nav ----------
   function buildNav(){
     document.getElementById("nav").innerHTML = NAV.map(function(g){
-      return '<div class="sb-group-label">'+esc(g.label)+'</div>'+ g.items.map(function(i){
+      return '<div class="sb-group-label">'+(g.dot?'<i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:'+g.dot+';margin-right:7px;vertical-align:1px"></i>':'')+esc(g.label)+'</div>'+ g.items.map(function(i){
         return '<button class="nav-item" data-route="'+i.id+'">'+icon(i.ic)+'<span class="lbl">'+esc(i.t)+'</span><span class="nav-count" data-count="'+(i.coll||"")+'" '+(i.coll?'':'hidden')+'>0</span></button>';
       }).join("");
     }).join("");
   }
   function updateCounts(){
-    document.querySelectorAll('[data-count]').forEach(function(el){ var c=el.getAttribute("data-count"); if(!c) return; var n=(state[c]||[]).length; el.textContent=n; el.hidden = n===0 && !ready[c]; });
+    document.querySelectorAll('[data-count]').forEach(function(el){ var c=el.getAttribute("data-count"); if(!c) return; var p=c.split("@"), n=p[1]?(p[0]==="tasks"?sideTasks(p[1]).length:ofSide(p[0],p[1]).length):(state[c]||[]).length; el.textContent=n; el.hidden = n===0 && !ready[p[0]]; });
     document.querySelectorAll(".nav-item").forEach(function(el){ el.classList.toggle("active", !taskOpen && el.getAttribute("data-route")===route); });
   }
   function go(r){
@@ -852,6 +1266,9 @@
     if(e.target.closest("[data-back]")){ backToList(); return; }
     var gt=e.target.closest("[data-gtask]"); if(gt){ graphTask=gt.getAttribute("data-gtask"); render(); return; }
     var tt=e.target.closest("[data-ttab]"); if(tt){ taskTab=tt.getAttribute("data-ttab"); setTaskHash(); render(); return; }
+    var dt=e.target.closest("[data-det]"); if(dt){ e.stopPropagation(); openDetDetail(dt.getAttribute("data-det")); return; }
+    var tl=e.target.closest("[data-tl]"); if(tl){ e.stopPropagation(); openTlDetail(tl.getAttribute("data-tl")); return; }
+    var gt2=e.target.closest("[data-gotech]"); if(gt2){ var b=bestOutcome(state.detections.filter(function(d){return !taskOpen||d.task_id===taskOpen;}))[gt2.getAttribute("data-gotech")]; if(b) openDetDetail(b._id); return; }
     var g=e.target.closest("[data-go]"); if(g){ go(g.getAttribute("data-go")); return; }
     var fd=e.target.closest("[data-finding]"); if(fd){ e.stopPropagation(); openFindingDetail(fd.getAttribute("data-finding")); return; }
     var tk=e.target.closest("[data-task]"); if(tk){ openTask(tk.getAttribute("data-task"), tk.getAttribute("data-tab")); updateCounts(); return; }

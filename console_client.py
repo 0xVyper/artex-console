@@ -86,6 +86,19 @@ class Task:
     def activity(self, local, **f):
         return put("activity", self._id("a", local), dict(f, task_id=self.tid))
 
+    def detection(self, local, **f):
+        """Purple: technique (ATT&CK id), tactic, outcome none|telemetry|detection|prevention|not_checked|not_verifiable,
+        data_source + query when checked, ts_attack/ts_detect (UTC), finding_id, rule_status/rule_path."""
+        return put("detections", self._id("det", local), dict(f, task_id=self.tid))
+
+    def ioc(self, local, **f):
+        """value (raw, refanged), type, role, confidence, tlp, status, first_seen/last_seen, evidence_ids or source."""
+        return put("iocs", self._id("ioc", local), dict(f, task_id=self.tid))
+
+    def event(self, local, **f):
+        """Timeline: ts (UTC Z), actor attacker|defender|tester|system, phase, claim OBS|MEAS|CODE|INF|HYP, text."""
+        return put("timeline", self._id("tl", local), dict(f, task_id=self.tid))
+
     def link(self, finding_id, command_ids=(), evidence_ids=()):
         cur = _req("GET", "/api/tasks/%s/bundle" % self.tid)
         f = next(x for x in cur["findings"] if x["_id"] == finding_id)
@@ -102,3 +115,9 @@ class Task:
             print("  [%s] %s: %s" % (i["level"], i["ref"], i["msg"]))
         print("lint %s: %d issue(s)" % (self.tid, len(issues)))
         return issues
+
+
+def actor(rid, **f):
+    """Threat intel cluster (global, not task-scoped): name, attribution cluster|actor|sponsor, confidence,
+    source_score (Admiralty, e.g. B2), tlp, techniques[], technique_names{}, technique_tactics{}, diamond{}, task_ids[]."""
+    return put("actors", rid, f)
